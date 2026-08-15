@@ -1,0 +1,150 @@
+//! Tauri shell for meshly-client.
+//!
+//! Exposes a small set of Tauri commands that drive `meshly-core-client` as
+//! a sidecar process. The React frontend talks to the Worker (`meshly.link`)
+//! directly via fetch + cookies; it only talks to the Rust side for things
+//! that need the host filesystem or process supervision:
+//!
+//! - `ensure_identity` — load or generate the iroh SecretKey
+//! - `start_client` / `stop_client` — supervisor the sidecar
+//! - `client_status` — read the live status JSON the sidecar writes
+//! - `set_consume_enabled` — toggle entries then restart the sidecar
+//! - `set_autostart` / `is_autostart_enabled` — proxy to plugin-autostart
+//!
+//! All other UI behaviour (login, listing devices, listing consumable
+//! services, registering a device) is pure HTTP against `meshly.link`.
+
+use std::sync::Arc;
+
+use tauri::{Manager, State};
+use tauri_plugin_autostart::ManagerExt;
+
+pub mod client_toml;
+pub mod identity;
+pub mod supervisor;
+
+use client_toml::ConsumeInput;
+use identity::{IdentityInfo, IdentityState};
+use supervisor::{ConsumeSelection, LiveStatus, Supervisor};
+
+/// Wrapped in a Tauri-managed State; clone the Arcs in commands that need it.
+pub struct AppState {
+    pub identity: IdentityState,
+    pub supervisor: Arc<Supervisor>,
+}
+
+#[tauri::command]
+async fn ensure_identity(state: State<'_, AppState>) -> Result<IdentityInfo, String> {
+    state.identity.ensure().map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn start_client(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    consume: Vec<ConsumeInput>,
+) -> Result<(), String> {
+    state
+        .supervisor
+        .start(&app, consume)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn stop_client(state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .supervisor
+        .stop()
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn client_status(state: State<'_, AppState>) -> Result<LiveStatus, String> {
+    Ok(state.supervisor.status_snapshot().await)
+}
+
+#[tauri::command]
+async fn set_consume_enabled(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    selection: Vec<ConsumeSelection>,
+) -> Result<(), String> {
+    state
+        .supervisor
+        .set_consume_enabled(&app, selection)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+    let manager = app.autolaunch();
+    if enabled {
+        manager.enable().map_err(|e| format!("{e:#}"))?;
+    } else {
+        manager.disable().map_err(|e| format!("{e:#}"))?;
+    }
+    manager.is_enabled().map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn is_autostart_enabled(app: tauri::AppHandle) -> Result<bool, String> {
+    app.autolaunch().is_enabled().map_err(|e| format!("{e:#}"))
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // Best-effort tracing init; tauri-plugin-log also writes to its own file.
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .with_target(false)
+        .try_init();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .level(log::LevelFilter::Info)
+                .target(tauri_plugin_log::Target::new(
+                    tauri_plugin_log::TargetKind::LogDir {
+                        file_name: Some("meshly-client".into()),
+                    },
+                ))
+                .target(tauri_plugin_log::Target::new(
+                    tauri_plugin_log::TargetKind::Webview,
+                ))
+                .build(),
+        )
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--silent"]),
+        ))
+        .setup(|app| {
+            let identity = IdentityState::new(&app.handle())
+                .map_err(|e| format!("init identity: {e:#}"))?;
+            let supervisor =
+                Supervisor::new(&app.handle()).map_err(|e| format!("init supervisor: {e:#}"))?;
+            app.manage(AppState {
+                identity,
+                supervisor,
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            ensure_identity,
+            start_client,
+            stop_client,
+            client_status,
+            set_consume_enabled,
+            set_autostart,
+            is_autostart_enabled,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running meshly-client");
+}

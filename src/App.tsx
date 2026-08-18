@@ -1,12 +1,16 @@
 /**
- * Top-level shell. Decides whether to show the login screen or the
- * authenticated dashboard. v1 uses a plain state machine — TanStack Router
- * is the planned next step.
+ * Top-level shell. Resolves the session (loading / null / Session)
+ * and hands control to <ClientShell>. We never gate ClientShell on
+ * `session === null` — login is an optional convenience for the
+ * user-layer (Devices / cloud services), not a precondition for the
+ * client-shell.
+ *
+ * v1 uses a plain state machine — TanStack Router is the planned
+ * next step.
  */
 import { useEffect, useState } from 'react'
-import { Login } from '@/features/auth/Login'
-import { Dashboard } from '@/features/app/Dashboard'
-import { getSession, type Session } from '@/features/auth/authClient'
+import { ClientShell } from '@/features/app/ClientShell'
+import { getSession, signOut, type Session } from '@/features/auth/authClient'
 
 export function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
@@ -18,29 +22,24 @@ export function App() {
   if (session === undefined) {
     return <CenterLoading />
   }
-  if (session === null) {
-    return (
-      <Login
-        onSignedIn={(s) => {
-          setSession(s)
-        }}
-      />
-    )
-  }
+
   return (
-    <Dashboard
+    <ClientShell
       session={session}
+      onSignIn={(s) => {
+        setSession(s)
+      }}
       onSignOut={async () => {
-        await signOutLocal()
+        try {
+          await signOut()
+        } catch {
+          /* even if the server call fails, drop local state — the
+             cookie is the only thing that matters server-side. */
+        }
         setSession(null)
       }}
     />
   )
-}
-
-async function signOutLocal() {
-  const { signOut } = await import('@/features/auth/authClient')
-  await signOut()
 }
 
 function CenterLoading() {

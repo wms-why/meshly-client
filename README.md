@@ -12,7 +12,7 @@ pnpm tauri dev         # full desktop app (needs sidecar in binaries/)
 pnpm tauri build       # produce .app / .msi / .deb
 ```
 
-See [AGENTS.md](./AGENTS.md) for the architecture and conventions.
+See [CLAUDE.md](./CLAUDE.md) for the architecture and conventions.
 
 ## What this app does NOT do
 

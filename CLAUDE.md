@@ -1,13 +1,37 @@
-# claude.md
+# CLAUDE.md — meshly-client
 
 Guide for AI coding agents (Claude Code, Codex, etc.) working in this repo.
 
 ## What this is
 
-`meshly-client` — a Tauri 2 desktop shell for the `meshly-core-client` P2P
-tunnel binary. It bundles a React + shadcn + Tailwind v4 UI that lets
-the user log in to `https://meshly.link`, register their device's NodeID,
-and toggle which `[[consume]]` services the local client should bring up.
+`meshly-client` — a Tauri 2 desktop shell for the
+[`meshly-core-client`](../meshly-core/) P2P tunnel binary. It bundles a
+React + shadcn + Tailwind v4 UI that lets the user log in to
+`https://meshly.link`, register their device's NodeID, and toggle which
+`[[consume]]` services the local client should bring up.
+
+## Two-layer product architecture
+
+It has **two layers**, and the layering is the product:
+
+| Layer | What it does | Requires sign-in? |
+| ----- | ------------ | ----------------- |
+| **client-shell** (top-level) | Wraps the local sidecar: start / stop, identity, direct-connect by NodeID, static folders, settings, live status. | **No** — always available. |
+| **user-layer** (optional) | Discovers NodeIDs others have shared with you (`/api/me/services`), manages your own devices, grants. | Yes — gated on `meshly.link` session. |
+
+The product rule: **client-shell must never be gated by login**. A user
+with no meshly.link account should still be able to paste a NodeID from
+a friend, hit Apply, and have a working iroh tunnel in seconds. The
+account layer is a thin convenience for batch NodeID discovery — not a
+gateway. This invariant is captured in
+[`meshly-client-product-shape.md`](../../../.claude/projects/-Users-ymk-Project-meshly/memory/meshly-client-product-shape.md)
+and
+[`meshly-client-direct-connect-no-login.md`](../../../.claude/projects/-Users-ymk-Project-meshly/memory/meshly-client-direct-connect-no-login.md).
+
+If a future change wants to put Login back at the top level, gate
+`<ServicesView>` or `<Overview>` on `readUser`, or remove the
+"Direct connect by NodeID" card, **stop and check** — those moves
+violate the invariant.
 
 ## Repo layout
 
@@ -31,40 +55,81 @@ meshly-client/
 └── public/                       # static assets (currently empty)
 ```
 
-## Conventions
+## Source structure
 
-- **Worker URL**: hard-coded default `https://meshly.link` in `src/lib/env.ts`.
-  Override at build time with `VITE_MESHLY_WEB_URL=http://127.0.0.1:3000 pnpm dev`.
-- **No user/group/grant CRUD UI.** meshly-client only reads `/api/me/devices`
-  and `/api/me/services`, registers a device, and toggles consume entries.
-  All other management lives in the meshly-web web UI.
-- **Auth**: better-auth's web client (`src/features/auth/auth.client.ts`)
-  calls `https://meshly.link/api/auth/*` directly. The WebView carries the
-  session cookie automatically; do not re-implement login server-side.
-- **Rust ↔ TS boundary**: Tauri commands in `src-tauri/src/lib.rs` are the
-  only surface the React side uses. Don't expose `meshly-core-common` types
-  directly; serialise to JSON at the Rust boundary.
-- **Sidecar protocol**: meshly-core-client is spawned as
-  `binaries/meshly-core-client-<host-triple> -c $APPCONFIG/meshly-core/client.toml`.
-  Its `--status` JSON shape is the source of truth for stats.
-- **i18n**: v1 ships `en` only. zh is a stub — copy meshly-web's
-  `src/features/i18n/dictionaries/{en,zh}.ts` when you actually want it.
-
-## Commands
-
-```bash
-pnpm install
-pnpm dev               # Vite :5173 — also auto-runs TanStack Router codegen
-pnpm build             # produces dist/ for Tauri to bundle
-pnpm typecheck         # tsc --noEmit
-pnpm tauri dev         # spawns the Tauri shell + WebView (requires sidecar in binaries/)
-pnpm tauri build       # produces .app/.msi/.deb in src-tauri/target/release/bundle
+```
+src/
+├── App.tsx                     ← only resolves the session; renders <ClientShell>
+├── features/
+│   ├── app/
+│   │   ├── ClientShell.tsx     ← top-level layout (sidebar + tabs + login modal)
+│   │   └── Dashboard.tsx       ← removed (kept in git history)
+│   ├── auth/
+│   │   ├── authClient.ts       ← better-auth fetch wrapper (getSession/signInEmail/...)
+│   │   ├── LoginForm.tsx       ← form (also embedded in ClientShell's <LoginModal>)
+│   │   └── Login.tsx           ← thin wrapper, kept for backwards-compat
+│   ├── client/tauri.ts         ← typed invoke() wrappers over the sidecar
+│   ├── services/
+│   │   ├── ServicesView.tsx    ← direct-connect + (optional) user-layer services + static + status
+│   │   ├── DirectConnectCard.tsx
+│   │   ├── directConnectionsStore.ts   ← zustand+persist for direct rows
+│   │   └── store.ts                    ← useEnabledStore (toggle state, shared by both layers)
+│   ├── devices/                ← user-layer only — DevicesView, registerDevice(), listMyDevices()
+│   ├── settings/               ← client-shell — autostart, worker URL
+│   └── ...
 ```
 
-The Tauri shell needs a sidecar binary at
-`binaries/meshly-core-client-$(rustc --print host-tuple)`. For local dev
-either symlink (`ln -sf $(which meshly-core-client) binaries/...`) or
-copy the release artifact there.
+## Conventions
+
+- **Tauri IPC** — every meshly-core-client interaction goes through
+  `src/features/client/tauri.ts`. No direct `invoke()` calls elsewhere.
+  New IPC commands: add a typed wrapper there.
+- **localStorage** — UI state that must survive reloads goes through
+  zustand `persist` (see `useEnabledStore`,
+  `useDirectConnectionsStore`). Names: `meshly.enabled-services`,
+  `meshly.direct-connections`.
+- **Direct-connection IDs** — use the `direct-${nodeId.slice(0,8)}-${service}`
+  shape so they cannot collide with cloud `deviceId`s and so the same
+  `serviceKey(id, service)` lookup covers both.
+- **No session reads in client-shell** — `Overview`, `ServicesView`'s
+  `DirectConnectCard` and `StaticFolders` and `ClientStatus`,
+  `SettingsView` must not import `useSession` / `getSession` / call
+  `/api/me/*`. If a feature starts needing that, it belongs in the
+  user-layer, not the client-shell.
+- **Login** — when present, lives inside `ClientShell`'s login modal
+  (`<LoginForm onSignedIn onCancel>`). Never as a top-level gate.
+- **Worker URL** — hard-coded default `https://meshly.link` in
+  `src/lib/env.ts`. Override at build time with
+  `VITE_MESHLY_WEB_URL=http://127.0.0.1:3000 pnpm dev`.
+- **No user/group/grant CRUD UI.** meshly-client only reads
+  `/api/me/devices` and `/api/me/services`, registers a device, and
+  toggles consume entries. All other management lives in the meshly-web
+  web UI.
+- **Auth** — better-auth's web client (`src/features/auth/auth.client.ts`)
+  calls `https://meshly.link/api/auth/*` directly. The WebView carries
+  the session cookie automatically; do not re-implement login
+  server-side.
+- **Rust ↔ TS boundary** — Tauri commands in `src-tauri/src/lib.rs` are
+  the only surface the React side uses. Don't expose
+  `meshly-core-common` types directly; serialise to JSON at the Rust
+  boundary.
+- **Sidecar protocol** — `meshly-core-client` is spawned as
+  `binaries/meshly-core-client-<host-triple> -c $APPCONFIG/meshly-core/client.toml`.
+  Its `--status` JSON shape is the source of truth for stats.
+- **i18n** — v1 ships `en` only. zh is a stub — copy meshly-web's
+  `src/features/i18n/dictionaries/{en,zh}.ts` when you actually want it.
+
+## Common mistakes to avoid
+
+- Adding `if (!session) return <Login />` anywhere outside App.tsx.
+  App.tsx owns the loading triad (`undefined`/`null`/resolved); once
+  resolved, it always renders `<ClientShell>`.
+- Treating `/api/me/services` rows as the only toggleable source in
+  `<ServicesView>`. The toggle pipeline must merge `directConnections`
+  + cloud rows before calling `startClient`.
+- Putting Devices nav-item behind a session check inside the tab
+  render path. Gate at the **sidebar nav-list construction** so the
+  item isn't even drawn when `session === null`.
 
 ## Required context before changes
 
@@ -75,6 +140,27 @@ copy the release artifact there.
 - `meshly-core-common` — `load_or_generate`, `RootConfig`, `validate`,
   `alpn_for_service`, `validate_service_name`. The GUI's `identity.rs`
   and `client_toml.rs` wrap these — do not re-implement them.
+
+## Tests
+
+- None yet. When added: pure-store tests are node-pool Vitest; Tauri-side
+  flows are integration tests against the sidecar.
+
+## Commands
+
+```bash
+pnpm install
+pnpm dev               # Vite :5173 — also auto-runs TanStack Router codegen
+pnpm build             # produces dist/ for Tauri to bundle (run before typecheck so route tree exists)
+pnpm typecheck         # tsc --noEmit
+pnpm tauri dev         # spawns the Tauri shell + WebView (requires sidecar in binaries/)
+pnpm tauri build       # produces .app/.msi/.deb in src-tauri/target/release/bundle
+```
+
+The Tauri shell needs a sidecar binary at
+`binaries/meshly-core-client-$(rustc --print host-tuple)`. For local dev
+either symlink (`ln -sf $(which meshly-core-client) binaries/...`) or
+copy the release artifact there.
 
 ## Open proposals
 

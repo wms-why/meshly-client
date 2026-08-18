@@ -3,6 +3,9 @@ import { listMyServices } from '@/features/devices/devices'
 import type { MyServiceRow } from '@/features/devices/api'
 import { Button, Card, CardBody, CardHeader, Checkbox, Badge, Input } from '@/components/ui'
 import { serviceKey, useEnabledStore } from './store'
+import { defaultLocalPort } from './defaultLocalPort'
+import { useDirectConnectionsStore } from './directConnectionsStore'
+import { DirectConnectCard } from './DirectConnectCard'
 import {
   clientStatus,
   isTauri,
@@ -14,26 +17,25 @@ import {
   type LiveStatus,
   type StaticSelection,
 } from '@/features/client/tauri'
+import type { Session } from '@/features/auth/authClient'
 
-/** Pick a sensible local port for a service name + kind. v1: fixed map;
- *  later, remember the user's last choice per service in localStorage. */
-function defaultLocalPort(service: string, kind: 'tcp' | 'static'): string {
-  if (kind === 'static') {
-    // HTTP file services: a friendly http port.
-    const map: Record<string, string> = {
-      files: '127.0.0.1:19090',
-      photos: '127.0.0.1:19091',
-      share: '127.0.0.1:19092',
-    }
-    return map[service] ?? '127.0.0.1:19090'
-  }
-  const map: Record<string, string> = {
-    ssh: '127.0.0.1:2222',
-    web: '127.0.0.1:19090',
-    'lan-db': '127.0.0.1:3307',
-    postgres: '127.0.0.1:5432',
-  }
-  return map[service] ?? '127.0.0.1:0'
+/** A row in the unified "what the sidecar should consume" pipeline. */
+interface CandidateRow {
+  /** Cloud deviceId or `direct-...` synthetic. */
+  id: string
+  service: string
+  kind: 'tcp' | 'static'
+  targetNodeId: string
+  /** Pre-resolved bind address (ServicesView owns defaultLocalPort). */
+  localBind: string
+}
+
+interface Props {
+  /**
+   * When `null`, the user-layer is hidden — no `/api/me/services` call,
+   * no cloud toggle row. The direct-connect card still renders.
+   */
+  session: Session | null
 }
 
 function fmtBytes(n: number): string {
@@ -44,9 +46,7 @@ function fmtBytes(n: number): string {
 }
 
 /** Stable key for a static-folder entry in localStorage. */
-function staticKey(name: string): string {
-  return `static:${name}`
-}
+// (per-row keys were folded into STATIC_STORE; row identity uses `name`.)
 
 interface LocalStatic {
   name: string
@@ -93,12 +93,20 @@ function saveLocalStatics(rows: LocalStatic[]): void {
   localStorage.setItem(STATIC_STORE, JSON.stringify(rows))
 }
 
-export function ServicesView() {
-  const [services, setServices] = useState<MyServiceRow[] | null>(null)
+export function ServicesView({ session }: Props) {
+  const [services, setServices] = useState<MyServiceRow[] | null>(
+    session ? null : [],
+  )
   const [err, setErr] = useState<string | null>(null)
   const enabledMap = useEnabledStore((s) => s.enabled)
   const setEnabled = useEnabledStore((s) => s.setEnabled)
   const [live, setLive] = useState<LiveStatus | null>(null)
+
+  // Direct connections live in their own store; pull reactively so
+  // ServicesView re-derives the unified candidate list on change.
+  const directConnections = useDirectConnectionsStore((s) =>
+    Object.values(s.byId),
+  )
 
   // Static folders the user has configured locally.
   const [statics, setStatics] = useState<LocalStatic[]>([])
@@ -107,11 +115,13 @@ export function ServicesView() {
   const [newListing, setNewListing] = useState(false)
 
   useEffect(() => {
+    if (!session) return
+    setServices(null)
     void listMyServices()
       .then((rows) => setServices(rows))
       .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
     setStatics(loadLocalStatics())
-  }, [])
+  }, [session])
 
   // Poll the sidecar status every 2s while running
   useEffect(() => {
@@ -133,24 +143,41 @@ export function ServicesView() {
     }
   }, [])
 
-  const enabled = useMemo(
-    () =>
-      services
-        ? services.filter((s) => enabledMap[serviceKey(s.deviceId, s.service)])
-        : [],
-    [services, enabledMap],
-  )
+  // Unified pipeline: cloud rows + direct rows, dedup by (id, service).
+  const candidates: CandidateRow[] = useMemo(() => {
+    const out: CandidateRow[] = []
+    const seen = new Set<string>()
+    const push = (r: CandidateRow) => {
+      const k = serviceKey(r.id, r.service)
+      if (seen.has(k)) return
+      seen.add(k)
+      out.push(r)
+    }
+    for (const s of services ?? []) {
+      push({
+        id: s.deviceId,
+        service: s.service,
+        kind: s.kind,
+        targetNodeId: s.targetNodeId,
+        localBind: defaultLocalPort(s.service, s.kind),
+      })
+    }
+    for (const d of directConnections) {
+      push({
+        id: d.id,
+        service: d.service,
+        kind: d.kind,
+        targetNodeId: d.targetNodeId,
+        localBind: d.localBind,
+      })
+    }
+    return out
+  }, [services, directConnections])
 
-  function buildConsumePayload(rows: MyServiceRow[]): ConsumeSelection[] {
-    return rows.map((s) => ({
-      key: serviceKey(s.deviceId, s.service),
-      name: s.service,
-      kind: s.kind,
-      local_bind: defaultLocalPort(s.service, s.kind),
-      target_node_id: s.targetNodeId,
-      enabled: true,
-    }))
-  }
+  const enabled = useMemo(
+    () => candidates.filter((c) => enabledMap[serviceKey(c.id, c.service)]),
+    [candidates, enabledMap],
+  )
 
   function buildStaticPayload(): StaticSelection[] {
     return statics.map((s) => ({
@@ -161,13 +188,31 @@ export function ServicesView() {
     }))
   }
 
+  /** Push the unified candidate list to the sidecar (preserves enabled toggles). */
+  async function pushFullConsumeToSidecar() {
+    if (!isTauri()) return
+    const payload: ConsumeSelection[] = candidates.map((c) => ({
+      key: serviceKey(c.id, c.service),
+      name: c.service,
+      kind: c.kind,
+      local_bind: c.localBind,
+      target_node_id: c.targetNodeId,
+      enabled: !!enabledMap[serviceKey(c.id, c.service)],
+    }))
+    try {
+      await setConsumeEnabled(payload)
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   async function applyAndStart() {
     setErr(null)
     try {
-      const consume = enabled.map((s) => ({
-        name: s.service,
-        local_bind: defaultLocalPort(s.service, s.kind),
-        target_node_id: s.targetNodeId,
+      const consume = enabled.map((c) => ({
+        name: c.service,
+        local_bind: c.localBind,
+        target_node_id: c.targetNodeId,
       }))
       const staticSel = buildStaticPayload()
       await stopClient()
@@ -179,20 +224,9 @@ export function ServicesView() {
     }
   }
 
-  async function toggleOne(row: MyServiceRow, on: boolean) {
-    setEnabled(serviceKey(row.deviceId, row.service), on)
-    if (!isTauri()) return
-    // Re-derive the full enabled list (now with the toggle applied).
-    const next = enabled.filter((s) => s !== row)
-    const updated: MyServiceRow[] = on
-      ? [...next, row]
-      : next
-    const payload = buildConsumePayload(updated)
-    try {
-      await setConsumeEnabled(payload)
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e))
-    }
+  async function toggleOne(row: CandidateRow, on: boolean) {
+    setEnabled(serviceKey(row.id, row.service), on)
+    await pushFullConsumeToSidecar()
   }
 
   function addStatic() {
@@ -217,19 +251,15 @@ export function ServicesView() {
     setNewDir('')
     setNewListing(false)
     if (isTauri()) {
-      void setStaticServices(buildStaticPayloadFrom(next)).catch((e) =>
-        setErr(e instanceof Error ? e.message : String(e)),
-      )
+      void setStaticServices(
+        next.map((s) => ({
+          name: s.name,
+          root_dir: s.root_dir,
+          allow_directory_listing: s.allow_directory_listing,
+          shared_secret: s.shared_secret,
+        })),
+      ).catch((e) => setErr(e instanceof Error ? e.message : String(e)))
     }
-  }
-
-  function buildStaticPayloadFrom(rows: LocalStatic[]): StaticSelection[] {
-    return rows.map((s) => ({
-      name: s.name,
-      root_dir: s.root_dir,
-      allow_directory_listing: s.allow_directory_listing,
-      shared_secret: s.shared_secret,
-    }))
   }
 
   function removeStatic(name: string) {
@@ -237,9 +267,14 @@ export function ServicesView() {
     setStatics(next)
     saveLocalStatics(next)
     if (isTauri()) {
-      void setStaticServices(buildStaticPayloadFrom(next)).catch((e) =>
-        setErr(e instanceof Error ? e.message : String(e)),
-      )
+      void setStaticServices(
+        next.map((s) => ({
+          name: s.name,
+          root_dir: s.root_dir,
+          allow_directory_listing: s.allow_directory_listing,
+          shared_secret: s.shared_secret,
+        })),
+      ).catch((e) => setErr(e instanceof Error ? e.message : String(e)))
     }
   }
 
@@ -250,14 +285,25 @@ export function ServicesView() {
     setStatics(next)
     saveLocalStatics(next)
     if (isTauri()) {
-      void setStaticServices(buildStaticPayloadFrom(next)).catch((e) =>
-        setErr(e instanceof Error ? e.message : String(e)),
-      )
+      void setStaticServices(
+        next.map((s) => ({
+          name: s.name,
+          root_dir: s.root_dir,
+          allow_directory_listing: s.allow_directory_listing,
+          shared_secret: s.shared_secret,
+        })),
+      ).catch((e) => setErr(e instanceof Error ? e.message : String(e)))
     }
   }
 
+  // Helper for the live-status row lookup keyed by service name.
+  const liveRowFor = (service: string) =>
+    live?.consume.find((c) => c.name === service)
+
   return (
     <div className="flex flex-col gap-6">
+      <DirectConnectCard />
+
       <Card>
         <CardHeader>Available services</CardHeader>
         <CardBody>
@@ -267,19 +313,28 @@ export function ServicesView() {
               persisted to localStorage but won't start the sidecar.
             </div>
           )}
-          {services === null && <div className="text-fg-3 text-sm">loading…</div>}
-          {services?.length === 0 && (
+          {!session && (
+            <div className="field-hint">
+              Sign in (link in the sidebar) to view services others have
+              shared with you via meshly.link.
+            </div>
+          )}
+          {session && services === null && (
+            <div className="text-fg-3 text-sm">loading…</div>
+          )}
+          {session && services?.length === 0 && (
             <div className="text-fg-3 text-sm">
               No services granted to you yet. Ask a device owner to grant you
               access on <code>meshly.link</code>.
             </div>
           )}
-          {services && services.length > 0 && (
+          {candidates.length > 0 && (
             <div className="flex flex-col">
-              {services.map((row) => {
-                const key = serviceKey(row.deviceId, row.service)
+              {candidates.map((row) => {
+                const key = serviceKey(row.id, row.service)
                 const on = enabledMap[key] ?? false
-                const stats = live?.consume.find((c) => c.name === row.service)?.stats
+                const stats = liveRowFor(row.service)?.stats
+                const isDirect = row.id.startsWith('direct-')
                 return (
                   <div key={key} className="table-row">
                     <Checkbox
@@ -289,7 +344,11 @@ export function ServicesView() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="font-medium">{row.service}</span>
-                        <Badge>via {row.deviceName}</Badge>
+                        {isDirect ? (
+                          <Badge variant="warn">direct</Badge>
+                        ) : (
+                          <Badge>via cloud</Badge>
+                        )}
                         {row.kind === 'static' ? (
                           <Badge variant="warn">HTTP file</Badge>
                         ) : (
@@ -352,7 +411,7 @@ export function ServicesView() {
                           <Badge variant="ok">browse off</Badge>
                         )}
                       </div>
-                      <div className="text-fg-3 text-xs font-mono truncate">
+                      <div className="text-fg-3 text-xs font-mono">
                         {s.root_dir}
                       </div>
                     </div>

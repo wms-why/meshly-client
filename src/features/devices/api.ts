@@ -13,6 +13,8 @@ export interface Device {
 
 export interface MyServiceRow {
   service: string
+  /** 'tcp' for an exposed TCP service, 'static' for an HTTP file service. */
+  kind: 'tcp' | 'static'
   deviceId: string
   deviceName: string
   targetNodeId: string

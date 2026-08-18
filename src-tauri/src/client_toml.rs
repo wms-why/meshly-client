@@ -7,7 +7,7 @@
 //! `meshly-core-common` dep and delete the inline copies.
 
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,8 @@ pub struct RootConfig {
     pub common: CommonConfig,
     #[serde(default, rename = "expose", skip_serializing_if = "Vec::is_empty")]
     pub expose: Vec<ExposeConfig>,
+    #[serde(default, rename = "static", skip_serializing_if = "Vec::is_empty")]
+    pub static_services: Vec<StaticConfig>,
     #[serde(default, rename = "consume", skip_serializing_if = "Vec::is_empty")]
     pub consume: Vec<ConsumeConfig>,
 }
@@ -48,6 +50,16 @@ fn default_log_level() -> String { "info".into() }
 pub struct ExposeConfig {
     pub name: String,
     pub local_addr: SocketAddr,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaticConfig {
+    pub name: String,
+    pub root_dir: PathBuf,
+    #[serde(default)]
+    pub allow_directory_listing: bool,
+    pub shared_secret: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -104,13 +116,41 @@ fn validate_target_node_id(s: &str) -> Result<()> {
     Ok(())
 }
 
+fn validate_root_dir(path: &Path, name: &str) -> Result<()> {
+    if !path.exists() {
+        return Err(anyhow!(
+            "static {:?}: root_dir {:?} does not exist",
+            name,
+            path.display()
+        ));
+    }
+    if !path.is_dir() {
+        return Err(anyhow!(
+            "static {:?}: root_dir {:?} is not a directory",
+            name,
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
 fn validate_root(cfg: &RootConfig) -> Result<()> {
-    if cfg.expose.is_empty() && cfg.consume.is_empty() {
-        return Err(anyhow!("config has no [[expose]] or [[consume]] sections"));
+    if cfg.expose.is_empty() && cfg.static_services.is_empty() && cfg.consume.is_empty() {
+        return Err(anyhow!(
+            "config has no [[expose]], [[static]], or [[consume]] sections"
+        ));
     }
     for e in &cfg.expose {
         validate_service_name(&e.name)
             .with_context(|| format!("expose {:?}", e.name))?;
+    }
+    for s in &cfg.static_services {
+        validate_service_name(&s.name)
+            .with_context(|| format!("static {:?}", s.name))?;
+        if s.shared_secret.is_empty() {
+            return Err(anyhow!("static {:?}: shared_secret is empty", s.name));
+        }
+        validate_root_dir(&s.root_dir, &s.name)?;
     }
     for c in &cfg.consume {
         validate_service_name(&c.name)
@@ -118,12 +158,30 @@ fn validate_root(cfg: &RootConfig) -> Result<()> {
         validate_target_node_id(&c.target_node_id)
             .with_context(|| format!("consume {:?}: target_node_id", c.name))?;
     }
-    // Same name must not appear in both lists.
+    // Same name must not appear in more than one of expose/static/consume.
     for e in &cfg.expose {
+        if cfg
+            .static_services
+            .iter()
+            .any(|s| s.name == e.name)
+        {
+            return Err(anyhow!(
+                "service {:?} appears in both [[expose]] and [[static]]",
+                e.name
+            ));
+        }
         if cfg.consume.iter().any(|c| c.name == e.name) {
             return Err(anyhow!(
                 "service {:?} appears in both [[expose]] and [[consume]]",
                 e.name
+            ));
+        }
+    }
+    for s in &cfg.static_services {
+        if cfg.consume.iter().any(|c| c.name == s.name) {
+            return Err(anyhow!(
+                "service {:?} appears in both [[static]] and [[consume]]",
+                s.name
             ));
         }
     }
@@ -136,6 +194,18 @@ fn validate_root(cfg: &RootConfig) -> Result<()> {
 pub struct ExposeInput {
     pub name: String,
     pub local_addr: String,
+}
+
+/// One user-configured HTTP static file service. The shared_secret is
+/// generated and stored by the GUI per service so that any consumer
+/// (granted by the user via meshly-web) can authenticate.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct StaticInput {
+    pub name: String,
+    pub root_dir: String,
+    #[serde(default)]
+    pub allow_directory_listing: bool,
+    pub shared_secret: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -151,6 +221,7 @@ pub fn build_toml(
     identity_path: &Path,
     consume: &[ConsumeInput],
     expose: &[ExposeInput],
+    static_services: &[StaticInput],
 ) -> Result<String> {
     let expose_parsed: Result<Vec<ExposeConfig>> = expose
         .iter()
@@ -161,6 +232,17 @@ pub fn build_toml(
             Ok(ExposeConfig {
                 name: e.name.clone(),
                 local_addr,
+            })
+        })
+        .collect();
+    let static_parsed: Result<Vec<StaticConfig>> = static_services
+        .iter()
+        .map(|s| {
+            Ok(StaticConfig {
+                name: s.name.clone(),
+                root_dir: PathBuf::from(&s.root_dir),
+                allow_directory_listing: s.allow_directory_listing,
+                shared_secret: s.shared_secret.clone(),
             })
         })
         .collect();
@@ -186,6 +268,7 @@ pub fn build_toml(
             },
         },
         expose: expose_parsed?,
+        static_services: static_parsed?,
         consume: consume_parsed?,
     };
 
@@ -197,6 +280,7 @@ pub fn build_toml(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tempfile::tempdir;
 
     #[test]
     fn rejects_empty_config() {
@@ -248,6 +332,7 @@ mod tests {
                 name: "web".into(),
                 local_addr: "127.0.0.1:8080".parse().unwrap(),
             }],
+            static_services: vec![],
             consume: vec![ConsumeConfig {
                 name: "web".into(),
                 local_bind: "127.0.0.1:9090".parse().unwrap(),
@@ -266,6 +351,7 @@ mod tests {
                 logging: LoggingConfig { level: "info".into() },
             },
             expose: vec![],
+            static_services: vec![],
             consume: vec![ConsumeConfig {
                 name: "web".into(),
                 local_bind: "127.0.0.1:19090".parse().unwrap(),
@@ -276,5 +362,78 @@ mod tests {
         let s = toml::to_string_pretty(&cfg).unwrap();
         assert!(s.contains("[[consume]]"));
         assert!(s.contains("target_node_id"));
+    }
+
+    #[test]
+    fn build_toml_round_trips_static_entry() {
+        let dir = tempdir().unwrap();
+        let consume: Vec<ConsumeInput> = vec![ConsumeInput {
+            name: "ssh".into(),
+            local_bind: "127.0.0.1:19090".into(),
+            target_node_id: "19929da6bcebd05881f8896e2e1d8a058a649e30e1d3c39f0c52f95d4be7b4d3".into(),
+        }];
+        let expose: Vec<ExposeInput> = vec![];
+        let static_services = vec![StaticInput {
+            name: "files".into(),
+            root_dir: dir.path().to_string_lossy().into_owned(),
+            allow_directory_listing: true,
+            shared_secret: "secret".into(),
+        }];
+        let s = build_toml(dir.path(), &consume, &expose, &static_services).unwrap();
+        assert!(s.contains("[[static]]"));
+        assert!(s.contains("allow_directory_listing = true"));
+        assert!(s.contains("root_dir"));
+    }
+
+    #[test]
+    fn build_toml_rejects_static_with_missing_root_dir() {
+        let consume: Vec<ConsumeInput> = vec![];
+        let expose: Vec<ExposeInput> = vec![];
+        let static_services = vec![StaticInput {
+            name: "files".into(),
+            root_dir: "/no/such/path/at/all".into(),
+            allow_directory_listing: false,
+            shared_secret: "secret".into(),
+        }];
+        let err = build_toml(Path::new("/tmp"), &consume, &expose, &static_services).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("does not exist"), "got: {msg}");
+    }
+
+    #[test]
+    fn build_toml_rejects_static_with_file_root_dir() {
+        // Pick a known file (this crate's Cargo.toml, two levels up).
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let consume: Vec<ConsumeInput> = vec![];
+        let expose: Vec<ExposeInput> = vec![];
+        let static_services = vec![StaticInput {
+            name: "files".into(),
+            root_dir: manifest.to_string_lossy().into_owned(),
+            allow_directory_listing: false,
+            shared_secret: "secret".into(),
+        }];
+        let err = build_toml(Path::new("/tmp"), &consume, &expose, &static_services).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("not a directory"), "got: {msg}");
+    }
+
+    #[test]
+    fn build_toml_rejects_duplicate_across_static_and_consume() {
+        let dir = tempdir().unwrap();
+        let consume = vec![ConsumeInput {
+            name: "files".into(),
+            local_bind: "127.0.0.1:19090".into(),
+            target_node_id: "19929da6bcebd05881f8896e2e1d8a058a649e30e1d3c39f0c52f95d4be7b4d3".into(),
+        }];
+        let expose: Vec<ExposeInput> = vec![];
+        let static_services = vec![StaticInput {
+            name: "files".into(),
+            root_dir: dir.path().to_string_lossy().into_owned(),
+            allow_directory_listing: false,
+            shared_secret: "secret".into(),
+        }];
+        let err = build_toml(Path::new("/tmp"), &consume, &expose, &static_services).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("[[static]] and [[consume]]"), "got: {msg}");
     }
 }

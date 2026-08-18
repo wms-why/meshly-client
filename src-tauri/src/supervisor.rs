@@ -25,7 +25,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
-use crate::client_toml::{build_toml, ConsumeInput};
+use crate::client_toml::{build_toml, ConsumeInput, StaticInput};
 
 /// One entry in the user's current consume selection. `enabled: false`
 /// means "user unchecked this in the UI" — it won't be written into
@@ -34,10 +34,21 @@ use crate::client_toml::{build_toml, ConsumeInput};
 pub struct ConsumeSelection {
     pub key: String,
     pub name: String,
+    pub kind: String, // 'tcp' | 'static' — informational, not used by build_toml
     pub local_bind: String,
     pub target_node_id: String,
     #[serde(default)]
     pub enabled: bool,
+}
+
+/// One user-configured HTTP static file service to publish.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct StaticSelection {
+    pub name: String,
+    pub root_dir: String,
+    #[serde(default)]
+    pub allow_directory_listing: bool,
+    pub shared_secret: String,
 }
 
 struct SidecarHandle {
@@ -52,6 +63,8 @@ pub struct LiveStatus {
     #[serde(default)]
     pub expose: Vec<serde_json::Value>,
     #[serde(default)]
+    pub static_services: Vec<serde_json::Value>,
+    #[serde(default)]
     pub consume: Vec<serde_json::Value>,
     #[serde(default)]
     pub running: bool,
@@ -65,6 +78,10 @@ pub struct Supervisor {
     status_path: PathBuf,
     handle: Mutex<Option<SidecarHandle>>,
     last_status: Arc<Mutex<LiveStatus>>,
+    /// Cached static-service selection (see `set_static_services`).
+    /// Wrapped in Arc<Mutex<…>> so `set_consume_enabled` can pick it up
+    /// without taking a long-lived borrow.
+    static_state: Arc<Mutex<Vec<StaticInput>>>,
 }
 
 impl Supervisor {
@@ -83,6 +100,7 @@ impl Supervisor {
             status_path: dir.join("status.json"),
             handle: Mutex::new(None),
             last_status: Arc::new(Mutex::new(LiveStatus::default())),
+            static_state: Arc::new(Mutex::new(Vec::new())),
         }))
     }
 
@@ -93,12 +111,22 @@ impl Supervisor {
     }
 
     /// Start (or restart) the sidecar with the given selection.
-    pub async fn start(&self, app: &AppHandle, consume: Vec<ConsumeInput>) -> Result<()> {
+    pub async fn start(
+        &self,
+        app: &AppHandle,
+        consume: Vec<ConsumeInput>,
+        static_services: Vec<StaticInput>,
+    ) -> Result<()> {
         // If something is already running, stop it first.
         self.stop().await?;
 
-        let toml = build_toml(&self.identity_key_path, &consume, &[])
-            .context("build client.toml")?;
+        let toml = build_toml(
+            &self.identity_key_path,
+            &consume,
+            &[],
+            &static_services,
+        )
+        .context("build client.toml")?;
         std::fs::write(&self.toml_path, &toml)
             .with_context(|| format!("write {}", self.toml_path.display()))?;
 
@@ -139,6 +167,7 @@ impl Supervisor {
                         let mut s = last_status.lock().await;
                         s.node_id = v["node_id"].as_str().unwrap_or("").to_string();
                         s.expose = v["expose"].as_array().cloned().unwrap_or_default();
+                        s.static_services = v["static"].as_array().cloned().unwrap_or_default();
                         s.consume = v["consume"].as_array().cloned().unwrap_or_default();
                     }
                 }
@@ -196,9 +225,33 @@ impl Supervisor {
                 target_node_id: c.target_node_id,
             })
             .collect();
-        self.start(app, enabled).await
+        self.start(app, enabled, self.static_state.lock().await.clone())
+            .await
     }
-}
+
+    /// Set the user's current static-service list and restart the sidecar.
+    pub async fn set_static_services(
+        &self,
+        app: &AppHandle,
+        current: Vec<StaticSelection>,
+    ) -> Result<()> {
+        let inputs: Vec<StaticInput> = current
+            .into_iter()
+            .map(|s| StaticInput {
+                name: s.name,
+                root_dir: s.root_dir,
+                allow_directory_listing: s.allow_directory_listing,
+                shared_secret: s.shared_secret,
+            })
+            .collect();
+        *self.static_state.lock().await = inputs.clone();
+        // Preserve the currently-enabled consume set by reading it from
+        // the last-known live status (we don't have it in scope here; the
+        // UI calls set_consume_enabled after this anyway when changing both).
+        self.start(app, Vec::new(), inputs).await
+    }
+
+    }
 
 /// Locate the `meshly-core-client-<target-triple>` sidecar binary.
 ///

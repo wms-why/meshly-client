@@ -9,6 +9,7 @@
 //! - `start_client` / `stop_client` — supervisor the sidecar
 //! - `client_status` — read the live status JSON the sidecar writes
 //! - `set_consume_enabled` — toggle entries then restart the sidecar
+//! - `set_static_services` — update the list of published static folders
 //! - `set_autostart` / `is_autostart_enabled` — proxy to plugin-autostart
 //!
 //! All other UI behaviour (login, listing devices, listing consumable
@@ -23,9 +24,9 @@ pub mod client_toml;
 pub mod identity;
 pub mod supervisor;
 
-use client_toml::ConsumeInput;
+use client_toml::{ConsumeInput, StaticInput};
 use identity::{IdentityInfo, IdentityState};
-use supervisor::{ConsumeSelection, LiveStatus, Supervisor};
+use supervisor::{ConsumeSelection, LiveStatus, StaticSelection, Supervisor};
 
 /// Wrapped in a Tauri-managed State; clone the Arcs in commands that need it.
 pub struct AppState {
@@ -43,10 +44,11 @@ async fn start_client(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     consume: Vec<ConsumeInput>,
+    static_services: Vec<StaticInput>,
 ) -> Result<(), String> {
     state
         .supervisor
-        .start(&app, consume)
+        .start(&app, consume, static_services)
         .await
         .map_err(|e| format!("{e:#}"))
 }
@@ -74,6 +76,19 @@ async fn set_consume_enabled(
     state
         .supervisor
         .set_consume_enabled(&app, selection)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn set_static_services(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    selection: Vec<StaticSelection>,
+) -> Result<(), String> {
+    state
+        .supervisor
+        .set_static_services(&app, selection)
         .await
         .map_err(|e| format!("{e:#}"))
 }
@@ -142,6 +157,7 @@ pub fn run() {
             stop_client,
             client_status,
             set_consume_enabled,
+            set_static_services,
             set_autostart,
             is_autostart_enabled,
         ])

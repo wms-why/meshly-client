@@ -22,14 +22,29 @@ export interface ConsumeInput {
 export interface ConsumeSelection {
   key: string
   name: string
+  kind: 'tcp' | 'static'
   local_bind: string
   target_node_id: string
   enabled: boolean
 }
 
+export interface StaticInput {
+  name: string
+  root_dir: string
+  allow_directory_listing: boolean
+  shared_secret: string
+}
+
+export interface StaticSelection extends StaticInput {}
+
 export interface LiveStatus {
   node_id: string
   expose: unknown[]
+  static_services: Array<{
+    name: string
+    root_dir: string
+    allow_directory_listing: boolean
+  }>
   consume: Array<{
     name: string
     local_bind: string
@@ -58,8 +73,8 @@ function guard<T>(fn: () => Promise<T>): Promise<T> {
 
 export const ensureIdentity = () => guard<IdentityInfo>(() => tauriInvoke('ensure_identity'))
 
-export const startClient = (consume: ConsumeInput[]) =>
-  guard<void>(() => tauriInvoke('start_client', { consume }))
+export const startClient = (consume: ConsumeInput[], staticServices: StaticInput[] = []) =>
+  guard<void>(() => tauriInvoke('start_client', { consume, staticServices }))
 
 export const stopClient = () => guard<void>(() => tauriInvoke('stop_client'))
 
@@ -67,6 +82,9 @@ export const clientStatus = () => guard<LiveStatus>(() => tauriInvoke('client_st
 
 export const setConsumeEnabled = (selection: ConsumeSelection[]) =>
   guard<void>(() => tauriInvoke('set_consume_enabled', { selection }))
+
+export const setStaticServices = (selection: StaticSelection[]) =>
+  guard<void>(() => tauriInvoke('set_static_services', { selection }))
 
 export const setAutostart = (enabled: boolean) =>
   guard<boolean>(() => tauriInvoke('set_autostart', { enabled }))

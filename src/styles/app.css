@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@plugin "@tailwindcss/typography";
 
 /* ── Dark-mode variant: triggered by .dark class on any ancestor ─────────── */
 @custom-variant dark (&:is(.dark *));

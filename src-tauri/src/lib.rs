@@ -111,14 +111,12 @@ async fn is_autostart_enabled(app: tauri::AppHandle) -> Result<bool, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Best-effort tracing init; tauri-plugin-log also writes to its own file.
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .with_target(false)
-        .try_init();
+    // Logging is fully owned by tauri-plugin-log (file + webview targets).
+    // We deliberately don't init tracing-subscriber here: its default
+    // `tracing-log` integration calls `log::set_logger` during init, which
+    // collides with the `log` global that tauri-plugin-log installs later
+    // and panics with "attempted to set a logger after the logging system
+    // was already initialized".
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())

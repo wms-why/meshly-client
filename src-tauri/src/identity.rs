@@ -20,6 +20,7 @@ use tauri::Manager;
 const KEY_BYTES_LEN: usize = 32;
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IdentityInfo {
     pub node_id: String,
     pub identity_path: PathBuf,
@@ -63,8 +64,7 @@ impl IdentityState {
                 arr
             }
             Err(e) => {
-                return Err(anyhow!(e))
-                    .with_context(|| format!("read {}", self.key_path.display()))
+                return Err(anyhow!(e)).with_context(|| format!("read {}", self.key_path.display()))
             }
         };
 
@@ -92,10 +92,8 @@ fn random_key_bytes() -> [u8; KEY_BYTES_LEN] {
 
 fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension("key.tmp");
-    std::fs::write(&tmp, bytes)
-        .with_context(|| format!("write {}", tmp.display()))?;
-    std::fs::rename(&tmp, path)
-        .with_context(|| format!("rename → {}", path.display()))?;
+    std::fs::write(&tmp, bytes).with_context(|| format!("write {}", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("rename → {}", path.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -119,6 +117,20 @@ mod tests {
     fn random_key_bytes_are_32() {
         let k = random_key_bytes();
         assert_eq!(k.len(), 32);
+    }
+
+    #[test]
+    fn identity_info_serializes_for_frontend() {
+        let info = IdentityInfo {
+            node_id: String::from("node-id"),
+            identity_path: PathBuf::from("/tmp/identity.key"),
+        };
+        let value = serde_json::to_value(info).unwrap();
+
+        assert_eq!(value["nodeId"], "node-id");
+        assert_eq!(value["identityPath"], "/tmp/identity.key");
+        assert!(value.get("node_id").is_none());
+        assert!(value.get("identity_path").is_none());
     }
 
     #[test]

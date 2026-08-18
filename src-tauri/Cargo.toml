@@ -26,8 +26,6 @@ toml = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "io-util", "process"] }
 thiserror = "1"
 anyhow = "1"
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 dirs = "5"
 log = "0.4"
 rand = "0.8"

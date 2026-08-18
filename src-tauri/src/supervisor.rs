@@ -131,7 +131,7 @@ impl Supervisor {
             .with_context(|| format!("write {}", self.toml_path.display()))?;
 
         let sidecar_bin = resolve_sidecar_path(app)?;
-        tracing::info!(bin = %sidecar_bin.display(), "spawning meshly-core-client");
+        log::info!("spawning meshly-core-client bin={}", sidecar_bin.display());
 
         let mut cmd = Command::new(&sidecar_bin);
         cmd.arg("-c").arg(&self.toml_path);
@@ -202,7 +202,7 @@ impl Supervisor {
         let mut guard = self.handle.lock().await;
         if let Some(mut handle) = guard.take() {
             if let Err(e) = handle._child.kill().await {
-                tracing::warn!(err = %e, "kill sidecar returned error");
+                log::warn!("kill sidecar returned error: {e}");
             }
         }
         // Best-effort: clear stale status file

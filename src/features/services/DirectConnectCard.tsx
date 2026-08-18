@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Button, Card, CardBody, CardHeader, Input, Badge, Checkbox } from '@/components/ui'
 import { isValidIrohNodeId, isValidServiceName } from '@/features/devices/devices'
 import { serviceKey, useEnabledStore } from './store'
@@ -20,7 +20,11 @@ import {
  * `useEnabledStore`). No `/api/*` calls.
  */
 export function DirectConnectCard({ onAdded }: { onAdded?: () => void }) {
-  const connections = useDirectConnectionsStore((s) => Object.values(s.byId))
+  const connectionsById = useDirectConnectionsStore((s) => s.byId)
+  const connections = useMemo(
+    () => Object.values(connectionsById),
+    [connectionsById],
+  )
   const add = useDirectConnectionsStore((s) => s.add)
   const remove = useDirectConnectionsStore((s) => s.remove)
 

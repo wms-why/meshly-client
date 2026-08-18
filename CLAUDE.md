@@ -59,7 +59,7 @@ meshly-client/
 
 ```
 src/
-├── App.tsx                     ← only resolves the session; renders <ClientShell>
+├── App.tsx                     ← renders <ClientShell> immediately; restores session in background
 ├── features/
 │   ├── app/
 │   │   ├── ClientShell.tsx     ← top-level layout (sidebar + tabs + login modal)
@@ -121,9 +121,10 @@ src/
 
 ## Common mistakes to avoid
 
-- Adding `if (!session) return <Login />` anywhere outside App.tsx.
-  App.tsx owns the loading triad (`undefined`/`null`/resolved); once
-  resolved, it always renders `<ClientShell>`.
+- Adding `if (!session) return <Login />` anywhere in the top-level render
+  path. App.tsx renders `<ClientShell>` immediately with `session === null`
+  and restores the optional session in the background; auth failures must
+  never block the shell.
 - Treating `/api/me/services` rows as the only toggleable source in
   `<ServicesView>`. The toggle pipeline must merge `directConnections`
   + cloud rows before calling `startClient`.

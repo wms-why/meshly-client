@@ -1,19 +1,16 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { TanStackRouterVite } from '@tanstack/router-plugin/vite'
 import path from 'node:path'
 
 export default defineConfig({
   plugins: [
-    // TanStack Router needs to run *before* React for route-tree generation
-    TanStackRouterVite({ target: 'react' }),
     react(),
     tailwindcss(),
   ],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
   },
   // Tauri expects a fixed port; HMR over its own protocol

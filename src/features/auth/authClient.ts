@@ -15,10 +15,11 @@ export interface Session {
   expiresAt?: number
 }
 
-export async function getSession(): Promise<Session | null> {
+export async function getSession(signal?: AbortSignal): Promise<Session | null> {
   try {
     const data = await api<{ user?: Session['user'] } | null>(
       '/api/auth/get-session',
+      { signal },
     )
     if (!data?.user) return null
     return { user: data.user }

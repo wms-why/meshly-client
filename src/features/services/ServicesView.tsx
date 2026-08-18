@@ -104,8 +104,10 @@ export function ServicesView({ session }: Props) {
 
   // Direct connections live in their own store; pull reactively so
   // ServicesView re-derives the unified candidate list on change.
-  const directConnections = useDirectConnectionsStore((s) =>
-    Object.values(s.byId),
+  const directConnectionsById = useDirectConnectionsStore((s) => s.byId)
+  const directConnections = useMemo(
+    () => Object.values(directConnectionsById),
+    [directConnectionsById],
   )
 
   // Static folders the user has configured locally.

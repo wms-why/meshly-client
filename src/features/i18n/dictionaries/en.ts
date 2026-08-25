@@ -1,0 +1,58 @@
+/**
+ * English dictionary — source of truth for the `Dict` type.
+ *
+ * Mirrors meshly-web's shape: en defines the type, every other locale
+ * must satisfy `Dict`. Keep keys flat-by-section so callers can pass
+ * dotted paths to `translate()` (e.g. `t('signIn.nudge.title')`).
+ */
+export const en = {
+  common: {
+    appName: 'meshly',
+  },
+  app: {
+    welcome: 'Welcome',
+    tabs: {
+      overview: 'Overview',
+      services: 'Services',
+      devices: 'Devices',
+      preferences: 'Preferences',
+    },
+    signedOutHint:
+      "You can use meshly-client without signing in — paste a NodeID on the {services} tab to direct-connect. The {signin} button in the top-right opens {web} in your default browser. The session is restored automatically when you return.",
+    identityCardTitle: 'Your local identity',
+    nodeIdLabel: 'NodeID',
+    identityPathLabel: 'Identity file',
+    overviewFooter:
+      'Manage your services, see what you can consume, and start the sidecar from the tabs on the left.',
+  },
+  signIn: {
+    topbar: {
+      signIn: 'Sign in',
+      openingBrowser: 'Opening browser…',
+      titleAttr: 'Opens meshly.link in your browser',
+    },
+    nudge: {
+      title: 'Sign in once',
+      copy: 'Unlocks cloud dashboards, device sync, and Stripe billing. Your tunnels and direct NodeID connects work fine without it.',
+      cta: 'Sign in',
+      learnMore: 'Learn more',
+      dismissLabel: 'Dismiss sign-in nudge',
+    },
+  },
+  userMenu: {
+    cloudDashboard: 'Cloud dashboard',
+    accountSettings: 'Account settings',
+    signOut: 'Sign out',
+  },
+  errors: {
+    openBrowserFailed: 'Could not open your browser. Try again or sign in from the {web} page directly.',
+  },
+} as const
+
+/**
+ * Recursively widen all leaf string literals to `string` so other locales
+ * (which may be incomplete or translated loosely) can satisfy this type.
+ */
+type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> }
+
+export type Dict = Widen<typeof en>

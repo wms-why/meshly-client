@@ -17,8 +17,9 @@
 
 use std::sync::Arc;
 
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_deep_link::DeepLinkExt;
 
 pub mod client_toml;
 pub mod identity;
@@ -117,9 +118,22 @@ pub fn run() {
     // collides with the `log` global that tauri-plugin-log installs later
     // and panics with "attempted to set a logger after the logging system
     // was already initialized".
-
-    tauri::Builder::default()
+    // Single-instance is required for desktop deep-link delivery: when the
+    // OS dispatches a meshly-client:// URL to a second launch, the
+    // single-instance plugin forwards it to the running process via the
+    // `deep-link` feature instead of starting a duplicate window.
+    #[cfg(desktop)]
+    let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(
+        |_app, argv, _cwd| {
+            log::info!("secondary launch argv: {argv:?}");
+        },
+    ));
+    #[cfg(mobile)]
+    let builder = tauri::Builder::default();
+    builder
         .plugin(tauri_plugin_shell::init())
+
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(
             tauri_plugin_log::Builder::new()
@@ -147,8 +161,24 @@ pub fn run() {
                 identity,
                 supervisor,
             });
-            Ok(())
-        })
+            // Forward meshly-client:// URLs to the React layer. The web flow
+            // ends with meshly.link 302'ing to meshly-client://auth/callback
+            // ?token=… after the user has completed Google OAuth in the system
+            // browser; the OS dispatches that URL to us via the deep-link
+            // plugin and we re-emit it as a window-level event so App.tsx can
+            // POST /api/auth/handoff/exchange and refresh the session.
+            let app_handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    log::info!("deep-link received: {}", url);
+                    if let Err(e) = app_handle.emit("meshly-client://auth/callback", url.to_string()) {
+                        log::warn!("emit deep-link event: {e:#}");
+                    }
+                }
+            });
+             Ok(())
+         })
+
         .invoke_handler(tauri::generate_handler![
             ensure_identity,
             start_client,

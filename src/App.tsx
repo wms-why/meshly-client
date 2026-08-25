@@ -1,20 +1,26 @@
 /**
- * Top-level shell. The client-shell renders immediately in signed-out
- * mode, while the optional meshly.link session is restored in the
- * background. A slow or unreachable account service must never block
- * local NodeID workflows.
+ * Top-level shell.
  *
- * v1 uses a plain state machine — TanStack Router is the planned
- * next step.
+ * Renders the client-shell immediately in signed-out mode; restores the
+ * optional meshly.link session in the background. A slow or unreachable
+ * account service must never block local NodeID workflows.
+ *
+ * Auth handoff: subscribe to `meshly-client://auth/callback` deep links
+ * (delivered by the Tauri shell after the user completes Google OAuth in
+ * the system browser), exchange the token, and refresh the session.
  */
 import { useEffect, useRef, useState } from 'react'
 import { ClientShell } from '@/features/app/ClientShell'
 import { getSession, signOut, type Session } from '@/features/auth/authClient'
+import { exchangeHandoffToken, onAuthHandoffDeepLink } from '@/features/auth/loginHandoff'
+import type { UnlistenFn } from '@tauri-apps/api/event'
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null)
   const sessionRestore = useRef<AbortController | null>(null)
+  const deepLinkUnlisten = useRef<UnlistenFn | null>(null)
 
+  // Background restore of the existing session cookie.
   useEffect(() => {
     const controller = new AbortController()
     sessionRestore.current = controller
@@ -42,6 +48,23 @@ export function App() {
       if (sessionRestore.current === controller) {
         sessionRestore.current = null
       }
+    }
+  }, [])
+
+  // Deep-link handoff: the user finishes Google OAuth in the system browser,
+  // meshly.link 302s to meshly-client://auth/callback?token=…, the OS hands
+  // it to us, we exchange the token for a session cookie and refresh state.
+  useEffect(() => {
+    void onAuthHandoffDeepLink(async (token) => {
+      await exchangeHandoffToken(token)
+      const restored = await getSession()
+      setSession(restored)
+    }).then((unlisten) => {
+      deepLinkUnlisten.current = unlisten
+    })
+    return () => {
+      const u = deepLinkUnlisten.current
+      if (u) void u()
     }
   }, [])
 

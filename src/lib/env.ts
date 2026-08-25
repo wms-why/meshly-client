@@ -4,8 +4,13 @@
  *
  * `VITE_MESHLY_WEB_URL` is injected by Vite from `import.meta.env`.
  * Default is `https://meshly.link` (the production Worker).
- * For local dev, set `VITE_MESHLY_WEB_URL=http://127.0.0.1:3000`
- * before running `pnpm dev`.
+ *
+ * Dev vs prod:
+ * - `.env.development` (committed) sets the local web dev server URL —
+ *   `pnpm dev` / `pnpm tauri dev` automatically picks it up.
+ * - For production builds (`pnpm build` / `pnpm tauri build`), no env
+ *   file is needed: the FALLBACK below is used.
+ * - `.env.local` overrides everything for personal one-offs (gitignored).
  */
 const FALLBACK = 'https://meshly.link'
 

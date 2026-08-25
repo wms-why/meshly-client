@@ -36,6 +36,13 @@
       "tooltip": "meshly"
     }
   },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["meshly-client"]
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

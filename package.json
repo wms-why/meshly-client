@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {
     "@radix-ui/react-avatar": "^1.2.0",
@@ -24,8 +26,8 @@
     "@tanstack/router-plugin": "^1.168.32",
     "@tauri-apps/api": "^2.9.0",
     "@tauri-apps/plugin-autostart": "^2.5.0",
+    "@tauri-apps/plugin-deep-link": "^2.4.0",
     "@tauri-apps/plugin-fs": "^2.4.2",
-    "@tauri-apps/plugin-log": "^2.7.0",
     "@tauri-apps/plugin-shell": "^2.3.0",
     "better-auth": "^1.6.13",
     "class-variance-authority": "^0.7.1",
@@ -40,6 +42,7 @@
     "zustand": "^5.0.8"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/router-devtools": "^1.167.1",
     "@tauri-apps/cli": "^2.11.4",

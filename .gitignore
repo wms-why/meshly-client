@@ -19,7 +19,12 @@ Thumbs.db
 *.swp
 
 # Env / secrets
-.env
+.env*
 .env.local
 .dev.vars
 binaries
+
+# Playwright
+playwright-report/
+test-results/
+playwright/.cache/

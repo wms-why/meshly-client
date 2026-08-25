@@ -3,15 +3,26 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
 
+/**
+ * E2E-only alias: when running under Playwright (process.env.E2E === '1')
+ * every import of `@tauri-apps/plugin-shell` resolves to a browser
+ * shim that records the requested URL on `window.__shellOpenCalls`
+ * instead of invoking the Tauri IPC bridge (which doesn't exist in
+ * a plain Chromium tab).
+ *
+ * Outside E2E the real plugin is used, so `pnpm tauri dev` is unaffected.
+ */
+const shellMock = path.resolve(import.meta.dirname, 'e2e/shell-mock.ts')
+
 export default defineConfig({
-  plugins: [
-    react(),
-    tailwindcss(),
-  ],
+  plugins: [react(), tailwindcss()],
   resolve: {
-    alias: {
-      '@': path.resolve(import.meta.dirname, './src'),
-    },
+    alias: process.env.E2E === '1'
+      ? [
+          { find: '@tauri-apps/plugin-shell', replacement: shellMock },
+          { find: '@', replacement: path.resolve(import.meta.dirname, './src') },
+        ]
+      : { '@': path.resolve(import.meta.dirname, './src') },
   },
   // Tauri expects a fixed port; HMR over its own protocol
   clearScreen: false,

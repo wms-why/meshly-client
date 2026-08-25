@@ -386,3 +386,69 @@ button, a, .card, input {
   }
   .link-btn:hover { color: var(--primary-hover); text-decoration: underline; }
 }
+
+/* ==========================================================================
+   opt-in sign-in (meshly-client) — bottom nudge + topbar user menu.
+   Reuses tokens defined at the top of this file. Pure opt-in: the user
+   is never gated; these chrome elements live *next to* the app, not
+   blocking it. AGENTS.md invariant: "the app ships no login UI".
+   ========================================================================== */
+.signin-nudge {
+  @apply mx-1 mt-6 flex items-start gap-3 rounded-lg border border-border bg-bg-alt px-4 py-3 text-sm text-fg-2 relative;
+}
+.signin-nudge-body { @apply flex-1 min-w-0; }
+.signin-nudge-title {
+  @apply block text-foreground font-semibold text-[13.5px] mb-1;
+}
+.signin-nudge-copy {
+  @apply m-0 text-fg-2 text-[13px] leading-snug;
+}
+.signin-nudge-actions {
+  @apply flex items-center gap-3 flex-none;
+}
+.signin-nudge-close {
+  @apply flex-none text-fg-3 hover:text-foreground transition-colors p-1 rounded;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.signin-nudge-close:hover { background: var(--bg-inset); }
+
+.user-menu-trigger {
+  @apply max-w-[220px];
+}
+.user-menu-caret {
+  @apply text-fg-3 text-xs ml-1;
+}
+.user-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  min-width: 240px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+.user-menu-email {
+  @apply px-3 py-2 text-xs text-fg-3 truncate;
+}
+.user-menu-sep {
+  @apply border-border-2 my-1;
+  border: 0;
+  border-top: 1px solid var(--border-2);
+}
+.user-menu-item {
+  @apply w-full flex items-center justify-between gap-2 px-3 py-2 rounded text-sm text-foreground hover:bg-bg-alt;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+.user-menu-item-danger { @apply text-destructive hover:bg-bg-alt; }

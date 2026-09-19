@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="meshly">
+  <title>meshly</title>
+  <!--
+    Square source for `pnpm tauri icon`. The mark from brand/icon.svg has
+    a 240x180 viewBox; we add 30 px of vertical padding above and below
+    so the source itself is 240x240. Generated platform icons
+    (32x32.png, 128x128.png, 128x128@2x.png, icon.icns, icon.ico, etc.)
+    overwrite the placeholders in this same directory.
+  -->
+  <g transform="translate(0 30)">
+    <path
+      d="M 40 160 V 80 Q 40 40 80 40 Q 120 40 120 80 V 160 M 120 80 Q 120 40 160 40 Q 200 40 200 80 V 160"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="14"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <g fill="currentColor">
+      <circle cx="40" cy="160" r="13"/>
+      <circle cx="120" cy="80" r="13"/>
+      <circle cx="200" cy="160" r="13"/>
+      <circle cx="80" cy="40" r="13"/>
+      <circle cx="160" cy="40" r="13"/>
+    </g>
+  </g>
+</svg>

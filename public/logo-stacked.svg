@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360" role="img" aria-label="meshly">
+  <title>meshly</title>
+  <!-- Icon, centered horizontally -->
+  <g transform="translate(60 20)">
+    <path
+      d="M 40 160 V 80 Q 40 40 80 40 Q 120 40 120 80 V 160 M 120 80 Q 120 40 160 40 Q 200 40 200 80 V 160"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="14"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <g fill="currentColor">
+      <circle cx="40" cy="160" r="13"/>
+      <circle cx="120" cy="80" r="13"/>
+      <circle cx="200" cy="160" r="13"/>
+      <circle cx="80" cy="40" r="13"/>
+      <circle cx="160" cy="40" r="13"/>
+    </g>
+  </g>
+  <!-- Wordmark -->
+  <text
+    x="180"
+    y="320"
+    text-anchor="middle"
+    font-family="Inter, Geist, 'SF Pro Display', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    font-size="84"
+    font-weight="600"
+    letter-spacing="-2.5"
+    fill="currentColor"
+  >meshly</text>
+</svg>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 180" role="img" aria-label="meshly">
+  <title>meshly</title>
+  <!-- For dark backgrounds: paint everything in #F8FAFC. -->
+  <g fill="none" stroke="#F8FAFC" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 40 160 V 80 Q 40 40 80 40 Q 120 40 120 80 V 160 M 120 80 Q 120 40 160 40 Q 200 40 200 80 V 160"/>
+  </g>
+  <g fill="#F8FAFC">
+    <circle cx="40" cy="160" r="13"/>
+    <circle cx="120" cy="80" r="13"/>
+    <circle cx="200" cy="160" r="13"/>
+    <circle cx="80" cy="40" r="13"/>
+    <circle cx="160" cy="40" r="13"/>
+  </g>
+  <text
+    x="265"
+    y="120"
+    font-family="Inter, Geist, 'SF Pro Display', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    font-size="110"
+    font-weight="600"
+    letter-spacing="-3.5"
+    fill="#F8FAFC"
+  >meshly</text>
+</svg>

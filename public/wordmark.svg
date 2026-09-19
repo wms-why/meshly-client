@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 140" role="img" aria-label="meshly">
+  <title>meshly</title>
+  <text
+    x="240"
+    y="100"
+    text-anchor="middle"
+    font-family="Inter, Geist, 'SF Pro Display', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    font-size="110"
+    font-weight="600"
+    letter-spacing="-3.5"
+    fill="currentColor"
+  >meshly</text>
+</svg>

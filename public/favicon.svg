@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="meshly">
+  <title>meshly</title>
+  <!-- Simplified mark for tiny render sizes (16-64px). Drops the two arch-peak nodes so the m-shape stays legible; keeps the central hub node as the brand tell. -->
+  <path
+    d="M 8 52 V 26 Q 8 10 20 10 Q 32 10 32 26 V 52 M 32 26 Q 32 10 44 10 Q 56 10 56 26 V 52"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="32" cy="26" r="5" fill="currentColor"/>
+</svg>

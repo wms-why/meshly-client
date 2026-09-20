@@ -27,7 +27,6 @@
       "identifier": "shell:allow-open",
       "reason": "Open the system browser to meshly.link/login during the handoff flow."
     },
-    "deep-link:default",
     {
       "identifier": "fs:scope",
       "allow": [

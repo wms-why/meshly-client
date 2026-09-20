@@ -6,10 +6,11 @@
  * (matching the pattern in features/services/directConnectionsStore.ts)
  * so it survives reloads and is testable in node-pool Vitest.
  *
- * Clicking either CTA triggers `openShell()` directly — we deliberately
- * do NOT show any "Opening browser…" / "Handoff in progress" / "Failed"
- * UI inside the app. AGENTS.md: "the invariant is that the app ships no
- * login UI." The system browser window is the user's feedback channel.
+ * The "Sign in" CTA funnels through the same `onStartSignIn` prop the
+ * topbar uses, so the loopback HTTP server is bound *before* the
+ * browser opens (otherwise meshly.link has no `callback_port` to
+ * redirect to and bounces the user back with `handoff_no_callback`).
+ * "Learn more" is just a docs link — no handoff needed.
  */
 import { X } from 'lucide-react'
 import { open as openShell } from '@tauri-apps/plugin-shell'
@@ -34,15 +35,17 @@ export const useSignInNudge = create<NudgeState>()(
   ),
 )
 
-async function openLoginInBrowser(): Promise<void> {
-  await openShell(`${MESHLY_WEB_URL}/login?client=meshly-client`)
-}
-
 async function openDocsInBrowser(): Promise<void> {
   await openShell(`${MESHLY_WEB_URL}/docs/desktop-sign-in`)
 }
 
-export function SignInNudge() {
+export function SignInNudge({
+  onStartSignIn,
+  disabled,
+}: {
+  onStartSignIn: () => void
+  disabled?: boolean
+}) {
   const { t } = useTranslation()
   const dismissed = useSignInNudge((s) => s.dismissed)
   const dismiss = useSignInNudge((s) => s.dismiss)
@@ -59,7 +62,9 @@ export function SignInNudge() {
         <p className="signin-nudge-copy">{t('signIn.nudge.copy')}</p>
       </div>
       <div className="signin-nudge-actions">
-        <Button onClick={() => void openLoginInBrowser()}>{t('signIn.nudge.cta')}</Button>
+        <Button onClick={onStartSignIn} disabled={disabled}>
+          {t('signIn.nudge.cta')}
+        </Button>
         <button
           type="button"
           className="link-btn text-xs"

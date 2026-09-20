@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Button, Card, CardBody, CardHeader } from '@/components/ui'
 import { isAutostartEnabled, setAutostart } from '@/features/client/tauri'
+import { useTheme, type Theme } from '@/features/theme'
+import { useTranslation } from '@/features/i18n/provider'
 import { MESHLY_WEB_URL } from '@/lib/env'
 
 export function SettingsView() {
@@ -26,6 +28,8 @@ export function SettingsView() {
 
   return (
     <div className="flex flex-col gap-6">
+      <ThemeCard />
+
       <Card>
         <CardHeader>Worker URL</CardHeader>
         <CardBody>
@@ -63,5 +67,41 @@ export function SettingsView() {
         </CardBody>
       </Card>
     </div>
+  )
+}
+
+/**
+ * Three-mode theme picker. Renders one button per option; the active
+ * mode uses `btn-primary` (the brand-ember fill), the other two use
+ * `btn-outline` so the choice is visible without colour being the only
+ * cue. The hint below surfaces the system-tracking behaviour in case
+ * the user is wondering why changing macOS appearance flips the app.
+ */
+function ThemeCard() {
+  const { theme, setTheme } = useTheme()
+  const { t } = useTranslation()
+  const options: Theme[] = ['light', 'dark', 'system']
+
+  return (
+    <Card>
+      <CardHeader>{t('theme.cardTitle')}</CardHeader>
+      <CardBody>
+        <div role="radiogroup" aria-label={t('theme.cardTitle')} className="flex flex-wrap gap-2">
+          {options.map((opt) => (
+            <button
+              key={opt}
+              type="button"
+              role="radio"
+              aria-checked={theme === opt}
+              onClick={() => setTheme(opt)}
+              className={`btn ${theme === opt ? 'btn-primary' : 'btn-outline'}`}
+            >
+              {t(`theme.option.${opt}`)}
+            </button>
+          ))}
+        </div>
+        <div className="field-hint mt-3">{t('theme.hint')}</div>
+      </CardBody>
+    </Card>
   )
 }

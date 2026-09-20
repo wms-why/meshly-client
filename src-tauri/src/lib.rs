@@ -17,12 +17,12 @@
 
 use std::sync::Arc;
 
-use tauri::{Emitter, Manager, State};
+use tauri::{Manager, State};
 use tauri_plugin_autostart::ManagerExt;
-use tauri_plugin_deep_link::DeepLinkExt;
 
 pub mod client_toml;
 pub mod identity;
+pub mod login_handoff;
 pub mod supervisor;
 
 use client_toml::{ConsumeInput, StaticInput};
@@ -118,10 +118,10 @@ pub fn run() {
     // collides with the `log` global that tauri-plugin-log installs later
     // and panics with "attempted to set a logger after the logging system
     // was already initialized".
-    // Single-instance is required for desktop deep-link delivery: when the
-    // OS dispatches a meshly-client:// URL to a second launch, the
-    // single-instance plugin forwards it to the running process via the
-    // `deep-link` feature instead of starting a duplicate window.
+    // Single-instance prevents a second `meshly-client` window from
+    // spinning up when the user double-clicks the app icon while the
+    // existing window is still focused. (Auth handoff no longer goes
+    // through deep-link, so the `deep-link` feature flag is dropped.)
     #[cfg(desktop)]
     let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(
         |_app, argv, _cwd| {
@@ -133,7 +133,6 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_shell::init())
 
-        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(
             tauri_plugin_log::Builder::new()
@@ -161,23 +160,19 @@ pub fn run() {
                 identity,
                 supervisor,
             });
-            // Forward meshly-client:// URLs to the React layer. The web flow
-            // ends with meshly.link 302'ing to meshly-client://auth/callback
-            // ?token=… after the user has completed Google OAuth in the system
-            // browser; the OS dispatches that URL to us via the deep-link
-            // plugin and we re-emit it as a window-level event so App.tsx can
-            // POST /api/auth/handoff/exchange and refresh the session.
-            let app_handle = app.handle().clone();
-            app.deep_link().on_open_url(move |event| {
-                for url in event.urls() {
-                    log::info!("deep-link received: {}", url);
-                    if let Err(e) = app_handle.emit("meshly-client://auth/callback", url.to_string()) {
-                        log::warn!("emit deep-link event: {e:#}");
-                    }
-                }
-            });
-             Ok(())
-         })
+            // The auth handoff is loopback-only now: the React layer calls
+            // `start_login_handoff` to spin up a one-shot HTTP server on
+            // 127.0.0.1:<random_port>, opens meshly.link/login with that
+            // port in the URL, and the web flow redirects the browser to
+            // http://127.0.0.1:<port>/auth/callback?token=… once OAuth
+            // completes. The HTTP handler in login_handoff.rs extracts
+            // the token and emits `auth-handoff-token`; App.tsx listens
+            // for that event and runs exchangeHandoffToken.
+            //
+            // No deep-link plugin, no .app bundle requirement, no
+            // lsregister dance in dev.
+            Ok(())
+        })
 
         .invoke_handler(tauri::generate_handler![
             ensure_identity,
@@ -188,6 +183,7 @@ pub fn run() {
             set_static_services,
             set_autostart,
             is_autostart_enabled,
+            login_handoff::start_login_handoff,
         ])
         .run(tauri::generate_context!())
         .expect("error while running meshly-client");

@@ -10,7 +10,22 @@
  * Color comes from CSS `color` on the parent — we set it to
  * `var(--foreground)` in `app.css` so the strokes and wordmark stay
  * legible on the dark sidebar without committing to a hardcoded hex.
+ *
+ * For surfaces where the parent can't drive the colour (e.g. a hero
+ * block pinned to the brand colour, an email signature, a print
+ * export), pass `tone` to pin the rendered colour to a fixed value:
+ *
+ *   tone="auto"   — follow `currentColor` (default; lets the theme win)
+ *   tone="light"  — #FFFFFF for dark / brand-coloured backgrounds
+ *   tone="dark"   — ink (#0F172A) for light hero / signature use
+ *   tone="brand"  — ember (#E2531C) for coloured social avatars / slides
+ *
+ * Hex values come from `/brand/README.md` (`ink`, `paper`) and
+ * `app.css`'s `--primary` token (light-mode ember), so all surfaces
+ * stay in sync with the source of truth.
  */
+
+type Tone = 'auto' | 'light' | 'dark' | 'brand'
 
 type Props = {
   /** Pixel height of the rendered SVG. Width scales with the source viewBox. */
@@ -21,6 +36,20 @@ type Props = {
   title?: string
   /** Extra class names appended to the wrapper span. */
   className?: string
+  /**
+   * Pin the rendered colour. `auto` (default) uses `currentColor` so
+   * the surrounding `color:` style drives the mark — that's what you
+   * want for sidebar / inline UI. The other values lock to a fixed
+   * hex and ignore the theme.
+   */
+  tone?: Tone
+}
+
+const TONE_COLOR: Record<Tone, string | undefined> = {
+  auto: undefined,
+  light: '#FFFFFF',
+  dark: '#0F172A',
+  brand: '#E2531C',
 }
 
 export function BrandMark({
@@ -28,14 +57,19 @@ export function BrandMark({
   iconOnly = false,
   title = 'meshly',
   className,
+  tone = 'auto',
 }: Props) {
+  const wrapperStyle: React.CSSProperties = {
+    display: 'inline-flex',
+    alignItems: 'center',
+    lineHeight: 0,
+    // Only set `color` when the tone is fixed — `auto` must inherit.
+    ...(TONE_COLOR[tone] !== undefined ? { color: TONE_COLOR[tone] } : {}),
+  }
+
   if (iconOnly) {
     return (
-      <span
-        className={className}
-        style={{ display: 'inline-flex', alignItems: 'center', lineHeight: 0 }}
-        aria-label={title}
-      >
+      <span className={className} style={wrapperStyle} aria-label={title}>
         <svg
           xmlns="http://www.w3.org/2000/svg"
           viewBox="0 0 240 180"
@@ -66,11 +100,7 @@ export function BrandMark({
   }
 
   return (
-    <span
-      className={className}
-      style={{ display: 'inline-flex', alignItems: 'center', lineHeight: 0 }}
-      aria-label={title}
-    >
+    <span className={className} style={wrapperStyle} aria-label={title}>
       <svg
         xmlns="http://www.w3.org/2000/svg"
         viewBox="0 0 720 180"

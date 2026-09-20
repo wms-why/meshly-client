@@ -180,6 +180,9 @@ button, a, .card, input {
   align-items: center;
   gap: 9px;
   padding: 6px 8px 16px;
+  /* Brand mark uses `currentColor` so the foreground token drives the
+     lockup in both themes — see components/app/BrandMark.tsx. */
+  color: var(--foreground);
 }
 .app-side .grp {
   font-family: var(--font-mono);
@@ -416,6 +419,36 @@ button, a, .card, input {
   justify-content: center;
 }
 .signin-nudge-close:hover { background: var(--bg-inset); }
+
+/* Sign-in status banner — sits below the topbar during a browser-based
+   sign-in. Two variants: `awaiting` (subtle muted) and `error` (destructive).
+   The banner must not steal focus from whatever the user is doing in the
+   browser, hence role="status" / role="alert" and no focusable inputs. */
+.signin-status {
+  @apply mx-1 mb-4 mt-4 flex items-center gap-3 rounded-lg border px-4 py-2.5 text-sm;
+}
+.signin-status.awaiting {
+  @apply border-border bg-bg-alt text-fg-2;
+}
+.signin-status.error {
+  @apply border-destructive/30 bg-destructive/10 text-fg-2;
+}
+.signin-status-icon {
+  @apply flex-none text-fg-3;
+}
+.signin-status.error .signin-status-icon { @apply text-destructive; }
+.signin-status-msg {
+  @apply flex-1 min-w-0 leading-snug;
+}
+.signin-status-action {
+  @apply flex-none text-[13px] font-medium text-fg-2 hover:text-foreground transition-colors px-2 py-1 rounded;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.signin-status.error .signin-status-action {
+  @apply text-destructive hover:text-destructive;
+}
 
 .user-menu-trigger {
   @apply max-w-[220px];

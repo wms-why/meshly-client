@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="meshly">
+  <title>meshly</title>
+  <!--
+    Mark on the brand-coloured squircle. Companion to `icon.svg` (which
+    stays `currentColor` for inline UI use). Use this when you need a
+    self-contained, filled brand tile:
+
+      *  social avatars / OG images (LinkedIn, X, GitHub)
+      *  PDF / print / slide decks
+      *  email signatures that aren't dark-themed
+      *  any surface where the host canvas can't supply a background
+
+    Source of truth for the colours:
+      *  ember gradient  #e2531c (top) -> #c2410c (bottom) maps to the
+         primary and primary-hover tokens in `src/styles/app.css`
+      *  white  #FFFFFF  paper token
+
+    Shape: rounded squircle (rx=52, ~21.7% of side). Just under the
+    macOS / iOS / Android adaptive-icon mask radius (~22.5%) so any
+    platform-applied mask still defines the final silhouette; on
+    platforms that don't mask (Windows taskbar, Linux dock, web
+    avatars) the rounded rect reads as intentional rather than
+    unfinished.
+
+    Mark: the source 240x180 m-shape from `icon.svg` is rendered at
+    scale 0.72 and centred (translate 33.6, 55.2). Stroke-width 14
+    and node radius 13 stay at the inline-mark values so this tile
+    and the inline `<BrandMark>` read as the same brand mark at the
+    same weight. 0.46 made the packaged build look thin; 0.72 lands
+    a dominant, logo-strength tile. Visual mark width is ~52% of
+    canvas.
+
+    Gradient: subtle vertical lift (top brighter, bottom deeper) for
+    the macOS Big Sur+ depth cue without going glossy. No inner
+    highlight / specular — Sonoma-onwards icons stay clean.
+  -->
+  <defs>
+    <linearGradient id="ember-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e2531c"/>
+      <stop offset="1" stop-color="#c2410c"/>
+    </linearGradient>
+  </defs>
+  <rect width="240" height="240" rx="52" ry="52" fill="url(#ember-bg)"/>
+  <g transform="translate(33.6 55.2) scale(0.72)">
+    <path
+      d="M 40 160 V 80 Q 40 40 80 40 Q 120 40 120 80 V 160 M 120 80 Q 120 40 160 40 Q 200 40 200 80 V 160"
+      fill="none"
+      stroke="#FFFFFF"
+      stroke-width="14"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <g fill="#FFFFFF">
+      <circle cx="40" cy="160" r="13"/>
+      <circle cx="120" cy="80" r="13"/>
+      <circle cx="200" cy="160" r="13"/>
+      <circle cx="80" cy="40" r="13"/>
+      <circle cx="160" cy="40" r="13"/>
+    </g>
+  </g>
+</svg>

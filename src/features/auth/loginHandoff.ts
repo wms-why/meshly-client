@@ -3,73 +3,74 @@
  *
  * Flow:
  *   1. User clicks "Sign in" in the sidebar.
- *   2. `openBrowserLogin()` calls `@tauri-apps/plugin-shell.open()` to launch
- *      the OS default browser at `meshly.link/login?client=meshly-client`.
- *   3. The web app does whatever login (Google OAuth, GitHub, email/password)
- *      and ends with a 302 to `meshly-client://auth/callback?token=...`.
- *   4. The OS dispatches the deep link to the running Tauri app (single
- *      instance), the Rust side re-emits it as a window event via the
- *      deep-link plugin, and our `onDeepLink` listener calls
- *      `exchangeHandoffToken(token)`.
- *   5. `exchangeHandoffToken` POSTs the token to
+ *   2. `openBrowserLogin()` calls the Rust `start_login_handoff` command,
+ *      which binds a one-shot HTTP server on 127.0.0.1:<random_port>.
+ *   3. We open the system browser to
+ *      `meshly.link/login?client=meshly-client&callback_port=<port>`.
+ *   4. The user completes Google OAuth / email-password login on
+ *      meshly.link; the web flow 302's the browser to
+ *      `http://127.0.0.1:<port>/auth/callback?token=…`.
+ *   5. The Tauri-side HTTP server reads the token, emits the
+ *      `auth-handoff-token` window event, and shuts down.
+ *   6. Our `onAuthHandoffToken` listener calls `exchangeHandoffToken(token)`.
+ *   7. `exchangeHandoffToken` POSTs the token to
  *      `meshly.link/api/auth/handoff/exchange`. Better-auth consumes the
- *      one-shot row in D1 and sets the session cookie on this origin. The
- *      WebView now has a valid session — `getSession()` returns it.
+ *      one-shot row in D1 and sets the session cookie on this origin.
+ *      The WebView now has a valid session — `getSession()` returns it.
  *
  *   No login UI lives in this app. If you need it, edit meshly-web, not here.
+ *
+ * Why loopback HTTP and not `meshly-client://` deep links: macOS Launch
+ * Services only registers custom schemes by reading a `.app` bundle's
+ * `CFBundleURLTypes`, so `tauri dev` / bare debug binary can't receive
+ * them. Loopback works the same on every desktop OS with no installer step.
  */
-import { open as openShell } from '@tauri-apps/plugin-shell'
+import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { open as openShell } from '@tauri-apps/plugin-shell'
 import { api, ApiError } from '@/lib/api'
 import { MESHLY_WEB_URL } from '@/lib/env'
 
-const DEEP_LINK_EVENT = 'meshly-client://auth/callback'
-const HANDOFF_TOKEN_PARAM = 'token'
+const AUTH_HANDOFF_EVENT = 'auth-handoff-token'
 
 /**
  * Open the OS default browser to meshly.link's login page, configured so the
  * post-OAuth callback routes through the handoff endpoint and ends in a
- * `meshly-client://` deep link. Returns the opened URL for diagnostics.
+ * loopback HTTP callback at the Tauri-side server we just bound.
+ *
+ * Returns the opened URL for diagnostics.
  */
 export async function openBrowserLogin(): Promise<string> {
-  const url = `${MESHLY_WEB_URL}/login?client=meshly-client`
-  // open() returns the URL on platforms that don't actually spawn a process.
+  // Bind the loopback server FIRST so the port we put in the URL is the
+  // one actually listening. The server returns its OS-assigned port via
+  // a Tauri command; we just forward that into the login URL.
+  const port = await invoke<number>('start_login_handoff')
+  const url =
+    `${MESHLY_WEB_URL}/login?client=meshly-client` +
+    `&callback_port=${encodeURIComponent(String(port))}`
   await openShell(url)
   return url
 }
 
 /**
- * Extract the handoff token from a `meshly-client://auth/callback?token=…`
- * URL. Returns null if the URL doesn't match the expected shape.
+ * Subscribe to `auth-handoff-token` deliveries for the lifetime of `App`.
+ * Returns the unlisten function. The callback receives the parsed handoff
+ * token and may throw — the wrapper logs and swallows.
+ *
+ * Multiple subscriptions are fine: each `start_login_handoff` invocation
+ * spins up a fresh one-shot server, and only the most recent subscriber
+ * matters. `App.tsx` only ever wires one, so this is academic.
  */
-export function parseHandoffToken(rawUrl: string): string | null {
-  let parsed: URL
-  try {
-    parsed = new URL(rawUrl)
-  } catch {
-    return null
-  }
-  if (parsed.protocol !== 'meshly-client:') return null
-  if (parsed.host !== 'auth' || parsed.pathname !== '/callback') return null
-  return parsed.searchParams.get(HANDOFF_TOKEN_PARAM)
-}
-
-/**
- * Subscribe to deep-link deliveries for the lifetime of `App`. Returns the
- * unlisten function. The callback receives the parsed handoff token and may
- * throw — the wrapper logs and swallows.
- */
-export function onAuthHandoffDeepLink(
-  handler: (token: string, rawUrl: string) => void | Promise<void>,
+export function onAuthHandoffToken(
+  handler: (token: string) => void | Promise<void>,
 ): Promise<UnlistenFn> {
-  return listen<string>(DEEP_LINK_EVENT, (event) => {
-    const raw = event.payload
-    const token = parseHandoffToken(raw)
-    if (!token) {
-      console.warn('ignored non-handoff deep link', raw)
+  return listen<string>(AUTH_HANDOFF_EVENT, (event) => {
+    const token = event.payload
+    if (typeof token !== 'string' || token.length === 0) {
+      console.warn('ignored malformed handoff token', token)
       return
     }
-    void Promise.resolve(handler(token, raw)).catch((err: unknown) => {
+    void Promise.resolve(handler(token)).catch((err: unknown) => {
       console.error('auth handoff handler failed', err)
     })
   })

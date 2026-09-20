@@ -11,6 +11,15 @@ import type { Dict } from './en'
  */
 export const zh: Dict = {
   common: { appName: 'meshly' },
+  theme: {
+    cardTitle: '外观',
+    option: {
+      light: '浅色',
+      dark: '深色',
+      system: '跟随系统',
+    },
+    hint: '选择 meshly-client 的外观。「跟随系统」会匹配 macOS 的外观设置。',
+  },
   app: {
     welcome: '欢迎',
     tabs: {
@@ -20,17 +29,24 @@ export const zh: Dict = {
       preferences: '偏好',
     },
     signedOutHint:
-      '你无需登录即可使用 meshly-client —— 在 {services} 标签页粘贴一个 NodeID 即可直连。右上角的 {signin} 按钮会在你的默认浏览器里打开 {web},回到应用时会自动恢复会话。',
+      '你无需登录即可使用 meshly-client —— 在 {services} 标签页粘贴一个 NodeID 即可直连。右上角的 {signin} 按钮会在你的默认浏览器里打开 {web}，回到应用时会自动恢复会话。',
     identityCardTitle: '本地身份',
     nodeIdLabel: 'NodeID',
     identityPathLabel: '身份文件',
-    overviewFooter: '通过左侧标签管理服务、查看可消费项,以及启动 sidecar。',
+    overviewFooter: '通过左侧标签管理服务、查看可消费项，以及启动 sidecar。',
   },
   signIn: {
     topbar: {
       signIn: '登录',
       openingBrowser: '正在打开浏览器…',
+      awaiting: '等待登录…',
+      retry: '重试登录',
       titleAttr: '在你的浏览器中打开 meshly.link',
+    },
+    banner: {
+      awaiting: '请在浏览器里完成登录。本窗口会在你回来时自动接上。',
+      cancel: '取消',
+      cancelTitle: '放弃正在进行的登录',
     },
     nudge: {
       title: '只需登录一次',
@@ -40,12 +56,17 @@ export const zh: Dict = {
       dismissLabel: '关闭登录提示',
     },
   },
+  signInError: {
+    timeout: '登录超时。请重试。',
+    exchange: '无法完成登录。请重试。',
+    browser: '无法打开浏览器。请重试，或直接在 meshly.link 页面登录。',
+  },
   userMenu: {
     cloudDashboard: '云端面板',
     accountSettings: '账户设置',
     signOut: '退出登录',
   },
   errors: {
-    openBrowserFailed: '无法打开浏览器。请重试,或直接在 {web} 页面登录。',
+    openBrowserFailed: '无法打开浏览器。请重试，或直接在 {web} 页面登录。',
   },
 }

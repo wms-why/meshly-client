@@ -65,11 +65,15 @@ src/
 │   │   └── ClientShell.tsx     ← top-level layout (sidebar + tabs + browser-login button)
 │   ├── auth/
 │   │   ├── authClient.ts       ← better-auth fetch wrapper (getSession / signOut only)
-│   │   └── loginHandoff.ts     ← openBrowserLogin / parseHandoffToken / exchangeHandoffToken
-│   │       Opens meshly.link/login?client=meshly-client via shell plugin, listens for the
-│   │       meshly-client://auth/callback deep link, and POSTs the handoff token to
-│   │       /api/auth/handoff/exchange so the session cookie lands in this WebView.
-│   │       No login form lives in this app — see /docs/features/auth on meshly-web.
+│   │   └── loginHandoff.ts     ← openBrowserLogin / onAuthHandoffToken / exchangeHandoffToken
+│   │       Calls start_login_handoff (a Tauri command) to bind a one-shot HTTP server
+│   │       on 127.0.0.1:<random_port>, opens meshly.link/login?client=meshly-client
+│   │       &callback_port=<port> via the shell plugin, and POSTs the handoff token to
+│   │       /api/auth/handoff/exchange so the session cookie lands in this WebView. The
+│   │       loopback server emits `auth-handoff-token`; App.tsx listens and calls
+│   │       exchangeHandoffToken. No login form lives in this app — see /docs/features/auth
+│   │       on meshly-web. No meshly-client:// scheme is registered (see loopback note
+│   │       in login_handoff.rs).
 │   ├── client/tauri.ts         ← typed invoke() wrappers over the sidecar
 │   ├── services/
 │   │   ├── ServicesView.tsx    ← direct-connect + (optional) user-layer services + static + status
@@ -98,22 +102,33 @@ src/
   `SettingsView` must not import `useSession` / `getSession` / call
   `/api/me/*`. If a feature starts needing that, it belongs in the
   user-layer, not the client-shell.
-- **Login is browser-based, not in-app.** The sidebar "Sign in" button calls
-  `openBrowserLogin()` which opens the system default browser to
-  `meshly.link/login?client=meshly-client`. The user finishes Google / email
-  login there; meshly.link 302's to `meshly-client://auth/callback?token=…`;
-  the OS dispatches the URL to this Tauri instance (single-instance enforced
-  via `tauri-plugin-single-instance`), Rust re-emits it as a window event
-  via `tauri-plugin-deep-link`, and `App.tsx` calls `exchangeHandoffToken`
-  to land the session cookie in the WebView. Never put a login form back
-  into this repo — the invariant is that the app ships no login UI.
+- **Login is browser-based, not in-app.** The topbar "Sign in" button (and the
+  identical CTA on the Overview sign-in nudge) calls `onStartSignIn` from
+  App, which: (1) flips `signingPhase` to `opening` and calls Rust's
+  `start_login_handoff` to bind a one-shot HTTP server on
+  `127.0.0.1:<random_port>` and get the port back. If that succeeds the
+  phase moves to `awaiting` and we open the system default browser to
+  `meshly.link/login?client=meshly-client&callback_port=<port>`. The user
+  finishes Google / email login there; meshly.link 302's the browser to
+  `http://127.0.0.1:<port>/auth/callback?token=…`, the Tauri HTTP handler
+  (`src-tauri/src/login_handoff.rs`) reads the token, emits
+  `auth-handoff-token`, and `App.tsx` calls `exchangeHandoffToken` to
+  land the session cookie in the WebView. The signing phase is `awaiting`
+  the whole time the user is in the browser — a `SignInStatusBanner`
+  under the topbar makes that visible (spinner + "Complete sign-in in
+  your browser" + Cancel). If the handoff doesn't arrive within
+  `SIGN_IN_TIMEOUT_MS` (90s), phase flips to `error` and the same banner
+  shows the timeout reason; the button text becomes "Retry sign-in" until
+  the user dismisses. Never put a login form back into this repo — the
+  invariant is that the app ships no in-app login UI. The deep-link plugin
+  was removed (no .app / Info.plist / lsregister dance required).
 - **Worker URL** — hard-coded default `https://meshly.link` in
-  `src/lib/env.ts`. Dev runs against `http://localhost:3100` via the
+  `src/lib/env.ts`. Dev runs against `http://localhost:3000` via the
   committed `.env.development` file (Vite loads it automatically); no
   extra flags needed for `pnpm dev` or `pnpm tauri dev`. Production
   builds fall back to the hard-coded `FALLBACK`. To point at a
   different local backend, override with
-  `VITE_MESHLY_WEB_URL=http://127.0.0.1:3100 pnpm dev`.
+  `VITE_MESHLY_WEB_URL=http://127.0.0.1:3000 pnpm dev`.
 - **No user/group/grant CRUD UI.** meshly-client only reads
   `/api/me/devices` and `/api/me/services`, registers a device, and
   toggles consume entries. All other management lives in the meshly-web
@@ -122,7 +137,7 @@ src/
   `api()` wrapper (`src/lib/api.ts`) which sends `credentials: 'include'`.
   Two endpoints are desktop-specific:
   `POST /api/auth/handoff/exchange` (called from `loginHandoff.ts` after a
-  deep-link delivery, lands the cookie in this WebView) and
+  loopback callback, lands the cookie in this WebView) and
   `GET /api/auth/get-session` (called on mount and after exchange). Do not
   re-implement login server-side.
 
@@ -142,6 +157,23 @@ src/
   is persisted to `localStorage` under `meshly.locale`.
   v1 ships en + zh. zh is filled in as a translation pass — copy keys
   verbatim from `en.ts` and translate, do not invent new sections.
+
+- **Theme** — `src/features/theme/{theme.ts, use-theme.ts, index.ts}`.
+  Three-mode toggle (`light` / `dark` / `system`) persisted to
+  `localStorage` under `meshly.theme`. `useTheme` toggles `.dark` on
+  `<html>` and, when the mode is `system`, listens to
+  `prefers-color-scheme` so OS-level appearance changes propagate live.
+  The anti-FOUC boot script in `index.html` mirrors the same logic so
+  the first frame already matches the persisted choice — keep those
+  two in sync. UI lives only in `SettingsView` (no topbar button);
+  `BrandMark` defaults to `tone="auto"` (follows `currentColor`) and
+  takes `tone="light" | "dark" | "brand"` for surfaces where the
+  parent can't drive the colour (hero blocks, email signatures).
+- **App icon (macOS dock / Windows taskbar / iOS / Android)** — built
+  from `src-tauri/icons/icon-source.svg` via `pnpm tauri icon`. The
+  source SVG must include the ember background `<rect>` so the
+  rasterised PNG/ICNS/ICO aren't transparent; macOS Big Sur+ and iOS
+  apply their own squircle mask on top.
 
 - Treating `/api/me/services` rows as the only toggleable source in
   `<ServicesView>`. The toggle pipeline must merge `directConnections`

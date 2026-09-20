@@ -31,25 +31,22 @@
     },
     "trayIcon": {
       "id": "main-tray",
-      "iconPath": "icons/tray.png",
+      "iconPath": "icons/32x32.png",
       "iconAsTemplate": true,
       "tooltip": "meshly"
     }
   },
-  "plugins": {
-    "deep-link": {
-      "desktop": {
-        "schemes": ["meshly-client"]
-      }
-    }
-  },
+  "plugins": {},
   "bundle": {
     "active": true,
     "targets": "all",
     "icon": [
       "icons/32x32.png",
+      "icons/64x64.png",
       "icons/128x128.png",
-      "icons/128x128@2x.png"
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
     ],
     "externalBin": ["../binaries/meshly-core-client"],
     "category": "DeveloperTool",

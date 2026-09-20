@@ -4,8 +4,8 @@
  * the real plugin).
  *
  * It records every requested URL on `window.__shellOpenCalls` so specs
- * can assert the deep-link handoff was triggered without the OS / Tauri
- * runtime being involved.
+ * can assert the loopback-handoff flow was triggered without the OS /
+ * Tauri runtime being involved.
  *
  * Window surface kept identical to the real plugin so callers don't
  * notice the swap.

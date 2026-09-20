@@ -9,6 +9,15 @@ export const en = {
   common: {
     appName: 'meshly',
   },
+  theme: {
+    cardTitle: 'Appearance',
+    option: {
+      light: 'Light',
+      dark: 'Dark',
+      system: 'Follow system',
+    },
+    hint: 'Choose how meshly-client looks. "Follow system" matches your macOS appearance setting.',
+  },
   app: {
     welcome: 'Welcome',
     tabs: {
@@ -29,7 +38,14 @@ export const en = {
     topbar: {
       signIn: 'Sign in',
       openingBrowser: 'Opening browser…',
+      awaiting: 'Awaiting sign-in…',
+      retry: 'Retry sign-in',
       titleAttr: 'Opens meshly.link in your browser',
+    },
+    banner: {
+      awaiting: 'Complete sign-in in your browser. This window will pick it up automatically.',
+      cancel: 'Cancel',
+      cancelTitle: 'Forget the in-progress sign-in',
     },
     nudge: {
       title: 'Sign in once',
@@ -38,6 +54,11 @@ export const en = {
       learnMore: 'Learn more',
       dismissLabel: 'Dismiss sign-in nudge',
     },
+  },
+  signInError: {
+    timeout: 'Sign-in timed out. Please try again.',
+    exchange: 'Could not finish sign-in. Please try again.',
+    browser: 'Could not open your browser. Try again or sign in from the meshly.link page directly.',
   },
   userMenu: {
     cloudDashboard: 'Cloud dashboard',

@@ -20,6 +20,12 @@ export default defineConfig({
     alias: process.env.E2E === '1'
       ? [
           { find: '@tauri-apps/plugin-shell', replacement: shellMock },
+          // `openBrowserLogin` calls `invoke('start_login_handoff')`
+          // before `open(url)`. The real invoke needs the Tauri runtime
+          // (not present under Playwright); this mock returns a fixed
+          // port so the URL suffix is deterministic and the existing
+          // assertions still match.
+          { find: '@tauri-apps/api/core', replacement: path.resolve(import.meta.dirname, 'e2e/core-mock.ts') },
           { find: '@', replacement: path.resolve(import.meta.dirname, './src') },
         ]
       : { '@': path.resolve(import.meta.dirname, './src') },

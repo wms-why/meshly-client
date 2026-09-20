@@ -3,8 +3,8 @@
  *
  * v2 dropped the in-app login form entirely — login is a browser-based flow
  * driven by `features/auth/loginHandoff.ts` (system browser → meshly.link →
- * OAuth/email → meshly-client:// deep link → exchange → cookie in WebView).
- * This module owns only the post-login HTTP calls.
+ * OAuth/email → 127.0.0.1 loopback → exchange → cookie in WebView). This
+ * module owns only the post-login HTTP calls.
  */
 import { api, ApiError } from '@/lib/api'
 

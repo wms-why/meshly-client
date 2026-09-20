@@ -4,33 +4,48 @@ import { ServicesView } from '@/features/services/ServicesView'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { ensureIdentity, type IdentityInfo } from '@/features/client/tauri'
 import type { Session } from '@/features/auth/authClient'
-import { openBrowserLogin } from '@/features/auth/loginHandoff'
 import { Button } from '@/components/ui'
+import { BrandMark } from '@/components/app/BrandMark'
 import { SignInNudge } from '@/components/app/SignInNudge'
+import { SignInStatusBanner } from '@/components/app/SignInStatusBanner'
 import { UserMenu } from '@/components/app/UserMenu'
 import { useTranslation } from '@/features/i18n/provider'
+import type { SigningPhase } from '@/App'
 
 /**
- * Sign-in itself is exposed as a ghost button in the topbar; clicking
- * it opens the system browser at meshly.link/login?client=meshly-client
- * so the user completes Google / email login there. The deep-link
- * handoff (handled in App.tsx) brings the resulting session back into
- * this WebView. We never gate the rest of the UI on the session, and
+ * Sign-in itself is exposed as a ghost button in the topbar. While a
+ * sign-in is in flight the button disables itself, swaps its label to
+ * mirror the phase (Opening browser… / Awaiting sign-in… / Retry), and
+ * the `SignInStatusBanner` below the topbar explains what's happening
+ * to anyone who didn't see the original click.
+ *
+ * The flow: click → App invokes `start_login_handoff` (binds a
+ * one-shot loopback HTTP server) → opens the system browser at
+ * meshly.link/login?client=meshly-client&callback_port=<port> → user
+ * finishes Google / email login there → browser 302s to
+ * `http://127.0.0.1:<port>/auth/callback?token=…` → the Tauri HTTP
+ * handler emits `auth-handoff-token` → App exchanges the token and
+ * updates session. We never gate the rest of the UI on the session;
  * the app ships no in-app login form (see AGENTS.md).
  */
 export function ClientShell({
   session,
-  onSignIn: _onSignIn,
+  signingPhase,
+  signInError,
+  onStartSignIn,
+  onDismissSignInError,
   onSignOut,
 }: {
   session: Session | null
-  onSignIn: (s: Session) => void | Promise<void>
+  signingPhase: SigningPhase
+  signInError: string | null
+  onStartSignIn: () => void
+  onDismissSignInError: () => void
   onSignOut: () => void | Promise<void>
 }) {
   const [tab, setTab] = useState<Tab>('overview')
   const [identity, setIdentity] = useState<IdentityInfo | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const [signingIn, setSigningIn] = useState(false)
   const { t } = useTranslation()
 
   useEffect(() => {
@@ -40,27 +55,20 @@ export function ClientShell({
   }, [])
 
   const signedIn = session !== null
-
-  async function startSignIn() {
-    setSigningIn(true)
-    try {
-      await openBrowserLogin()
-      // Session refresh happens automatically via the deep-link listener
-      // wired up in App.tsx. Nothing more to do here — the modal-style
-      // "waiting for browser" UX is intentionally absent; the system
-      // browser window itself is the user's feedback channel.
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e))
-    } finally {
-      setSigningIn(false)
-    }
-  }
+  const inFlight = signingPhase === 'opening' || signingPhase === 'awaiting'
+  const { topbarLabel } = (() => {
+    if (signedIn) return { topbarLabel: null }
+    if (signingPhase === 'opening') return { topbarLabel: t('signIn.topbar.openingBrowser') }
+    if (signingPhase === 'awaiting') return { topbarLabel: t('signIn.topbar.awaiting') }
+    if (signingPhase === 'error') return { topbarLabel: t('signIn.topbar.retry') }
+    return { topbarLabel: t('signIn.topbar.signIn') }
+  })()
 
   return (
     <div className="flex h-screen overflow-hidden">
       <aside className="app-side w-[220px] flex-none">
         <div className="brand">
-          <span className="kicker">meshly</span>
+          <BrandMark height={26} />
         </div>
 
         <div className="grp">Workspace</div>
@@ -94,16 +102,31 @@ export function ClientShell({
           ) : (
             <Button
               variant="ghost"
-              onClick={() => void startSignIn()}
-              disabled={signingIn}
+              onClick={onStartSignIn}
+              disabled={inFlight}
               title={t('signIn.topbar.titleAttr')}
             >
-              {signingIn ? t('signIn.topbar.openingBrowser') : t('signIn.topbar.signIn')}
+              {topbarLabel}
             </Button>
           )}
         </div>
+        {!signedIn && (
+          <SignInStatusBanner
+            phase={signingPhase}
+            error={signInError}
+            onCancel={onDismissSignInError}
+            onDismissError={onDismissSignInError}
+          />
+        )}
         {err && <div className="field-hint err mb-4">{err}</div>}
-        {tab === 'overview' && <Overview identity={identity} signedIn={signedIn} />}
+        {tab === 'overview' && (
+          <Overview
+            identity={identity}
+            signedIn={signedIn}
+            onStartSignIn={onStartSignIn}
+            inFlight={inFlight}
+          />
+        )}
         {tab === 'services' && <ServicesView session={session} />}
         {tab === 'devices' && signedIn && <DevicesView prefillNodeId={identity?.nodeId} />}
         {tab === 'settings' && <SettingsView />}
@@ -136,9 +159,13 @@ function NavItem({
 function Overview({
   identity,
   signedIn,
+  onStartSignIn,
+  inFlight,
 }: {
   identity: IdentityInfo | null
   signedIn: boolean
+  onStartSignIn: () => void
+  inFlight: boolean
 }) {
   const { t } = useTranslation()
   return (
@@ -167,7 +194,9 @@ function Overview({
         </div>
       </div>
       <p className="text-fg-3 text-sm">{t('app.overviewFooter')}</p>
-      {!signedIn && <SignInNudge />}
+      {!signedIn && (
+        <SignInNudge onStartSignIn={onStartSignIn} disabled={inFlight} />
+      )}
     </div>
   )
 }

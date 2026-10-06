@@ -1,6 +1,7 @@
 /**
  * Meshly-web API type contracts (mirror of devices.feature types).
  */
+import type { ServiceKind } from '@/features/client/tauri'
 
 export interface Device {
   id: string
@@ -13,8 +14,12 @@ export interface Device {
 
 export interface MyServiceRow {
   service: string
-  /** 'tcp' for an exposed TCP service, 'static' for an HTTP file service. */
-  kind: 'tcp' | 'static'
+  /**
+   * The service type on the provider: 'tcp' for a generic `[[expose]]`
+   * service, 'static' for an HTTP file service, 'ssh' for an `[[ssh]]`
+   * service. Mirrors `kind` in meshly-web's `service_grant` table.
+   */
+  kind: ServiceKind
   deviceId: string
   deviceName: string
   targetNodeId: string

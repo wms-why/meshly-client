@@ -10,6 +10,7 @@
 //! - `client_status` — read the live status JSON the sidecar writes
 //! - `set_consume_enabled` — toggle entries then restart the sidecar
 //! - `set_static_services` — update the list of published static folders
+//! - `set_ssh_services` — update the list of published SSH servers
 //! - `set_autostart` / `is_autostart_enabled` — proxy to plugin-autostart
 //!
 //! All other UI behaviour (login, listing devices, listing consumable
@@ -25,9 +26,9 @@ pub mod identity;
 pub mod login_handoff;
 pub mod supervisor;
 
-use client_toml::{ConsumeInput, StaticInput};
+use client_toml::{ConsumeInput, SshForwardInput, SshInput, StaticInput};
 use identity::{IdentityInfo, IdentityState};
-use supervisor::{ConsumeSelection, LiveStatus, StaticSelection, Supervisor};
+use supervisor::{ConsumeSelection, LiveStatus, SshSelection, StaticSelection, Supervisor};
 
 /// Wrapped in a Tauri-managed State; clone the Arcs in commands that need it.
 pub struct AppState {
@@ -41,15 +42,18 @@ async fn ensure_identity(state: State<'_, AppState>) -> Result<IdentityInfo, Str
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn start_client(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     consume: Vec<ConsumeInput>,
     static_services: Vec<StaticInput>,
+    ssh: Vec<SshInput>,
+    ssh_forward: Vec<SshForwardInput>,
 ) -> Result<(), String> {
     state
         .supervisor
-        .start(&app, consume, static_services)
+        .start(&app, consume, static_services, ssh, ssh_forward)
         .await
         .map_err(|e| format!("{e:#}"))
 }
@@ -90,6 +94,19 @@ async fn set_static_services(
     state
         .supervisor
         .set_static_services(&app, selection)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn set_ssh_services(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    selection: Vec<SshSelection>,
+) -> Result<(), String> {
+    state
+        .supervisor
+        .set_ssh_services(&app, selection)
         .await
         .map_err(|e| format!("{e:#}"))
 }
@@ -181,6 +198,7 @@ pub fn run() {
             client_status,
             set_consume_enabled,
             set_static_services,
+            set_ssh_services,
             set_autostart,
             is_autostart_enabled,
             login_handoff::start_login_handoff,

@@ -148,6 +148,38 @@ src/
 - **Sidecar protocol** — `meshly-core-client` is spawned as
   `binaries/meshly-core-client-<host-triple> -c $APPCONFIG/meshly-core/client.toml`.
   Its `--status` JSON shape is the source of truth for stats.
+- **Service kinds are a TOML *table*, not a field.** The engine has no
+  `kind` key anywhere in `client.toml`. `expose` / `static` / `ssh` are
+  provider tables and `consume` / `ssh_forward` are consumer tables; the
+  section is the encoding. So `ClientSelection.kind` (`'tcp' | 'static' |
+  'ssh'`) is GUI-side only, and the split into two engine tables happens
+  in `Supervisor::set_consume_enabled` and in `splitConsume()` in
+  `ServicesView.tsx`. If you add a kind, update **both** splits, plus
+  `SERVICE_KINDS` in meshly-web — they are three independent copies of
+  the same routing table.
+- **All five tables share one service-name namespace.** A name used by
+  two tables is rejected by both the GUI validator and the engine (they
+  would both claim ALPN `meshly-core/<name>`). `validate_root` in
+  `client_toml.rs` and `validate_client` in the engine enforce this.
+- **Every row needs a `shared_secret`.** The engine requires one on
+  `[[consume]]`, `[[ssh_forward]]` and `[[ssh]]`; it must match on both
+  ends. There is no secret-exchange API between machines, so the GUI
+  generates one per service (see `SECRET_STORE` in `ServicesView.tsx` and
+  `DirectConnectCard`) and shows it with a copy button. **Never** remove
+  the copy affordance without replacing the exchange mechanism — without
+  a matching secret the tunnel fails HMAC auth and the failure is opaque.
+- **`client_toml.rs` is a hand-maintained mirror of
+  `meshly-core-common::config`, not a dependency.** Both sides use
+  `#[serde(deny_unknown_fields)]`, so drift in either direction is a hard
+  load failure, not a warning: a key the engine doesn't know aborts the
+  sidecar, and a required key the GUI omits does the same. When you touch
+  the engine's config, update this file in the same change and verify by
+  generating a TOML here and loading it with the real binary:
+  `cargo build -p meshly-core-client` then
+  `meshly-core-client run -c <generated>.toml --status`.
+- **Rebuild the sidecar after changing meshly-core.** `binaries/` holds a
+  committed release binary, not a build script — a stale sidecar will
+  reject a freshly written `client.toml` outright.
 - **i18n** — `src/features/i18n/{locale.ts, provider.tsx, dictionaries/{en,zh}.ts}`.
   en defines the typed `Dict` (`Widen<typeof en>`), zh must satisfy it
   key-for-key. Use `useTranslation().t('section.key', { var })` for any

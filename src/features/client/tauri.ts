@@ -13,18 +13,45 @@ export interface IdentityInfo {
   identityPath: string
 }
 
+/**
+ * Service kind as the engine understands it. The wire format has no
+ * `kind` field — the *TOML table* an entry lands in is the encoding —
+ * so this union drives which table the Rust side writes to:
+ *   'ssh'    → [[ssh_forward]] (adds the login hint + keep-alive)
+ *   'static' → [[consume]] (the engine bridges bytes either way)
+ *   'tcp'    → [[consume]]
+ */
+export type ServiceKind = 'tcp' | 'static' | 'ssh'
+
 export interface ConsumeInput {
   name: string
   local_bind: string
-  target_node_id: string
+  shared_secret: string
 }
 
 export interface ConsumeSelection {
   key: string
   name: string
-  kind: 'tcp' | 'static'
+  kind: ServiceKind
   local_bind: string
-  target_node_id: string
+  shared_secret: string
+  /** SSH login hint. Only meaningful when `kind === 'ssh'`. */
+  user?: string | null
+  /** SSH keep-alive override in seconds. Only for `kind === 'ssh'`. */
+  keepalive_secs?: number | null
+  enabled: boolean
+}
+
+/** One SSH service this device publishes as `[[ssh]]`. */
+export interface SshInput {
+  name: string
+  local_addr: string
+  shared_secret: string
+  user?: string | null
+  keepalive_secs?: number | null
+}
+
+export interface SshSelection extends SshInput {
   enabled: boolean
 }
 
@@ -37,6 +64,22 @@ export interface StaticInput {
 
 export interface StaticSelection extends StaticInput {}
 
+/**
+ * Per-consumer runtime state from the engine's `--status` output.
+ * `local_addr` is the address the listener actually bound, which is the
+ * only way to learn the port when the config requested an ephemeral one.
+ */
+export interface ConsumerRuntime {
+  state: 'idle' | 'dialing' | 'live' | 'failed'
+  kind?: 'tcp' | 'ssh' | null
+  mode?: 'direct' | 'relay' | null
+  local_addr?: string | null
+  last_attempt_at_ms?: number | null
+  last_success_at_ms?: number | null
+  last_error?: string | null
+  forwarded_streams?: number
+}
+
 export interface LiveStatus {
   node_id: string
   expose: unknown[]
@@ -45,18 +88,28 @@ export interface LiveStatus {
     root_dir: string
     allow_directory_listing: boolean
   }>
+  /** `[[ssh]]` rows this device publishes. */
+  ssh: Array<{
+    name: string
+    local_addr: string
+    user?: string | null
+    keepalive_secs?: number | null
+  }>
   consume: Array<{
     name: string
     local_bind: string
-    target_node_id: string
-    stats?: {
-      bytes_in: number
-      bytes_out: number
-      active_conns: number
-      total_conns: number
-      uptime_secs: number
-    } | null
   }>
+  /** `[[ssh_forward]]` rows this device forwards. */
+  ssh_forward: Array<{
+    name: string
+    local_bind: string
+    user?: string | null
+    keepalive_secs?: number | null
+  }>
+  runtime?: {
+    control?: Record<string, unknown>
+    consumers?: Record<string, ConsumerRuntime>
+  } | null
   running: boolean
 }
 
@@ -73,8 +126,12 @@ function guard<T>(fn: () => Promise<T>): Promise<T> {
 
 export const ensureIdentity = () => guard<IdentityInfo>(() => tauriInvoke('ensure_identity'))
 
-export const startClient = (consume: ConsumeInput[], staticServices: StaticInput[] = []) =>
-  guard<void>(() => tauriInvoke('start_client', { consume, staticServices }))
+export const startClient = (
+  consume: ConsumeInput[],
+  staticServices: StaticInput[] = [],
+  ssh: SshInput[] = [],
+  sshForward: ConsumeInput[] = [],
+) => guard<void>(() => tauriInvoke('start_client', { consume, staticServices, ssh, sshForward }))
 
 export const stopClient = () => guard<void>(() => tauriInvoke('stop_client'))
 
@@ -86,10 +143,27 @@ export const setConsumeEnabled = (selection: ConsumeSelection[]) =>
 export const setStaticServices = (selection: StaticSelection[]) =>
   guard<void>(() => tauriInvoke('set_static_services', { selection }))
 
+export const setSshServices = (selection: SshSelection[]) =>
+  guard<void>(() => tauriInvoke('set_ssh_services', { selection }))
+
 export const setAutostart = (enabled: boolean) =>
   guard<boolean>(() => tauriInvoke('set_autostart', { enabled }))
 
 export const isAutostartEnabled = () => guard<boolean>(() => tauriInvoke('is_autostart_enabled'))
+
+/**
+ * The `ssh` command a user should run against a forwarder, or null when
+ * the engine hasn't reported a bound address yet.
+ *
+ * Mirrors `render_connect_hint` in the engine's `client::ssh`, so the
+ * GUI and the engine's startup log never disagree about the port.
+ */
+export function sshConnectHint(localAddr: string | null | undefined, user?: string | null): string | null {
+  if (!localAddr) return null
+  const port = localAddr.slice(localAddr.lastIndexOf(':') + 1)
+  if (!port || !/^\d+$/.test(port)) return null
+  return user ? `ssh -p ${port} ${user}@127.0.0.1` : `ssh -p ${port} 127.0.0.1`
+}
 
 export async function onCoreStdout(cb: (line: string) => void): Promise<UnlistenFn> {
   return tauriListen<string>('core-stdout', (e) => cb(e.payload))

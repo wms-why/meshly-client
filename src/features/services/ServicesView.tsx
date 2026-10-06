@@ -10,11 +10,16 @@ import {
   clientStatus,
   isTauri,
   setConsumeEnabled,
+  setSshServices,
   setStaticServices,
+  sshConnectHint,
   startClient,
   stopClient,
+  type ConsumeInput,
   type ConsumeSelection,
   type LiveStatus,
+  type ServiceKind,
+  type SshSelection,
   type StaticSelection,
 } from '@/features/client/tauri'
 import type { Session } from '@/features/auth/authClient'
@@ -24,10 +29,16 @@ interface CandidateRow {
   /** Cloud deviceId or `direct-...` synthetic. */
   id: string
   service: string
-  kind: 'tcp' | 'static'
+  kind: ServiceKind
   targetNodeId: string
   /** Pre-resolved bind address (ServicesView owns defaultLocalPort). */
   localBind: string
+  /** HMAC secret both sides must agree on. See SECRET_STORE below. */
+  sharedSecret: string
+  /** SSH login hint; only used when kind === 'ssh'. */
+  user?: string | null
+  /** SSH keep-alive override in seconds; only for kind === 'ssh'. */
+  keepaliveSecs?: number | null
 }
 
 interface Props {
@@ -36,13 +47,6 @@ interface Props {
    * no cloud toggle row. The direct-connect card still renders.
    */
   session: Session | null
-}
-
-function fmtBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(2)} MB`
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
 }
 
 /** Stable key for a static-folder entry in localStorage. */
@@ -56,6 +60,41 @@ interface LocalStatic {
   shared_secret: string
 }
 
+/** One SSH server this device publishes, as `[[ssh]]`. */
+interface LocalSsh {
+  name: string
+  local_addr: string
+  /** Optional login hint, echoed back in the engine's startup log. */
+  user: string | null
+  /** `null` keeps iroh's default keep-alive; `0` disables it. */
+  keepalive_secs: number | null
+  enabled: boolean
+  shared_secret: string
+}
+
+const SSH_STORE = 'meshly.ssh-servers'
+
+function loadLocalSshs(): LocalSsh[] {
+  try {
+    const text = localStorage.getItem(SSH_STORE)
+    if (!text) return []
+    const parsed = JSON.parse(text)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (v): v is LocalSsh =>
+        typeof v?.name === 'string' &&
+        typeof v?.local_addr === 'string' &&
+        typeof v?.shared_secret === 'string',
+    )
+  } catch {
+    return []
+  }
+}
+
+function saveLocalSshs(rows: LocalSsh[]): void {
+  localStorage.setItem(SSH_STORE, JSON.stringify(rows))
+}
+
 /** Best-effort random shared secret (16 hex chars). Browser-only. */
 function genSecret(): string {
   const bytes = new Uint8Array(8)
@@ -64,6 +103,44 @@ function genSecret(): string {
 }
 
 const STATIC_STORE = 'meshly.static-folders'
+
+/**
+ * Per-service HMAC secrets, keyed by `${deviceId}::${service}`.
+ *
+ * The engine requires a `shared_secret` on every `[[consume]]`,
+ * `[[ssh_forward]]` and `[[ssh]]` row, and it must match on both ends.
+ * There is no secret-exchange API between the two machines, so the GUI
+ * generates one per service, persists it, and shows it with a copy
+ * button — the operator pastes the same value into the provider's
+ * config. Regenerating a secret invalidates every existing tunnel for
+ * that service, so the map is keyed and never overwritten implicitly.
+ */
+const SECRET_STORE = 'meshly.service-secrets'
+
+function loadSecrets(): Record<string, string> {
+  try {
+    const text = localStorage.getItem(SECRET_STORE)
+    if (!text) return {}
+    const parsed = JSON.parse(text)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    return Object.fromEntries(
+      Object.entries(parsed as Record<string, unknown>).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string',
+      ),
+    )
+  } catch {
+    return {}
+  }
+}
+
+function saveSecrets(secrets: Record<string, string>): void {
+  localStorage.setItem(SECRET_STORE, JSON.stringify(secrets))
+}
+
+/** Stable key for a candidate row's secret. */
+function secretKey(id: string, service: string): string {
+  return `${id}::${service}`
+}
 
 function loadLocalStatics(): LocalStatic[] {
   try {
@@ -116,6 +193,19 @@ export function ServicesView({ session }: Props) {
   const [newDir, setNewDir] = useState('')
   const [newListing, setNewListing] = useState(false)
 
+  // SSH servers this device publishes, and the form for a new one.
+  const [sshs, setSshs] = useState<LocalSsh[]>([])
+  const [newSshName, setNewSshName] = useState('')
+  const [newSshAddr, setNewSshAddr] = useState('127.0.0.1:22')
+  const [newSshUser, setNewSshUser] = useState('')
+  const [newSshEnabled, setNewSshEnabled] = useState(true)
+
+  // Per-service HMAC secrets, generated on demand and persisted.
+  const [secrets, setSecrets] = useState<Record<string, string>>({})
+  // Which secret was just copied to the clipboard, for the transient
+  // "copied" affordance on its button.
+  const [copied, setCopied] = useState<string | null>(null)
+
   useEffect(() => {
     if (!session) return
     setServices(null)
@@ -123,7 +213,15 @@ export function ServicesView({ session }: Props) {
       .then((rows) => setServices(rows))
       .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
     setStatics(loadLocalStatics())
+    setSshs(loadLocalSshs())
   }, [session])
+
+  // Secrets and published SSH servers are local-only, so load them
+  // regardless of session — the direct-connect card must work signed out.
+  useEffect(() => {
+    setSecrets(loadSecrets())
+    setSshs(loadLocalSshs())
+  }, [])
 
   // Poll the sidecar status every 2s while running
   useEffect(() => {
@@ -155,6 +253,10 @@ export function ServicesView({ session }: Props) {
       seen.add(k)
       out.push(r)
     }
+    // A row without a secret yet gets an empty one here; the user
+    // generates it from the row's Copy/Regenerate control, and the
+    // Rust side rejects an empty secret loudly rather than silently.
+    const secretFor = (id: string, service: string) => secrets[secretKey(id, service)] ?? ''
     for (const s of services ?? []) {
       push({
         id: s.deviceId,
@@ -162,6 +264,7 @@ export function ServicesView({ session }: Props) {
         kind: s.kind,
         targetNodeId: s.targetNodeId,
         localBind: defaultLocalPort(s.service, s.kind),
+        sharedSecret: secretFor(s.deviceId, s.service),
       })
     }
     for (const d of directConnections) {
@@ -171,15 +274,15 @@ export function ServicesView({ session }: Props) {
         kind: d.kind,
         targetNodeId: d.targetNodeId,
         localBind: d.localBind,
+        // A direct row created before secrets existed falls back to the
+        // per-row secret so those entries keep working.
+        sharedSecret: d.sharedSecret || secretFor(d.id, d.service),
+        user: d.user,
+        keepaliveSecs: d.keepaliveSecs,
       })
     }
     return out
-  }, [services, directConnections])
-
-  const enabled = useMemo(
-    () => candidates.filter((c) => enabledMap[serviceKey(c.id, c.service)]),
-    [candidates, enabledMap],
-  )
+  }, [services, directConnections, secrets])
 
   function buildStaticPayload(): StaticSelection[] {
     return statics.map((s) => ({
@@ -187,6 +290,17 @@ export function ServicesView({ session }: Props) {
       root_dir: s.root_dir,
       allow_directory_listing: s.allow_directory_listing,
       shared_secret: s.shared_secret,
+    }))
+  }
+
+  function buildSshPayload(): SshSelection[] {
+    return sshs.map((s) => ({
+      name: s.name,
+      local_addr: s.local_addr,
+      shared_secret: s.shared_secret,
+      user: s.user,
+      keepalive_secs: s.keepalive_secs,
+      enabled: s.enabled,
     }))
   }
 
@@ -198,7 +312,9 @@ export function ServicesView({ session }: Props) {
       name: c.service,
       kind: c.kind,
       local_bind: c.localBind,
-      target_node_id: c.targetNodeId,
+      shared_secret: c.sharedSecret,
+      user: c.user ?? null,
+      keepalive_secs: c.keepaliveSecs ?? null,
       enabled: !!enabledMap[serviceKey(c.id, c.service)],
     }))
     try {
@@ -208,18 +324,69 @@ export function ServicesView({ session }: Props) {
     }
   }
 
+  /**
+   * Split consume rows into the two engine tables.
+   *
+   * The engine has no `kind` field — the *table* is the encoding — so
+   * the routing lives here and in `Supervisor::set_consume_enabled`.
+   * `kind === 'ssh'` becomes an `[[ssh_forward]]` row (which may carry a
+   * login hint and keep-alive); everything else a plain `[[consume]]`.
+   */
+  function splitConsume(rows: ConsumeSelection[]): {
+    consume: ConsumeInput[]
+    sshForward: ConsumeInput[]
+  } {
+    const consume: ConsumeInput[] = []
+    const sshForward: ConsumeInput[] = []
+    for (const r of rows) {
+      if (!r.enabled) continue
+      const target = r.kind === 'ssh' ? sshForward : consume
+      target.push({
+        name: r.name,
+        local_bind: r.local_bind,
+        shared_secret: r.shared_secret,
+      })
+    }
+    return { consume, sshForward }
+  }
+
+  /** Generate (or regenerate) the HMAC secret for one row. */
+  function regenerateSecret(row: CandidateRow) {
+    const next = { ...secrets, [secretKey(row.id, row.service)]: genSecret() }
+    setSecrets(next)
+    saveSecrets(next)
+    void pushFullConsumeToSidecar()
+  }
+
+  async function copySecret(text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(text)
+      window.setTimeout(() => setCopied((c) => (c === text ? null : c)), 1500)
+    } catch {
+      setErr('Clipboard unavailable — select and copy the secret manually')
+    }
+  }
+
   async function applyAndStart() {
     setErr(null)
     try {
-      const consume = enabled.map((c) => ({
+      const payload = candidates.map((c) => ({
+        key: serviceKey(c.id, c.service),
         name: c.service,
+        kind: c.kind,
         local_bind: c.localBind,
-        target_node_id: c.targetNodeId,
+        shared_secret: c.sharedSecret,
+        user: c.user ?? null,
+        keepalive_secs: c.keepaliveSecs ?? null,
+        enabled: !!enabledMap[serviceKey(c.id, c.service)],
       }))
+      const { consume, sshForward } = splitConsume(payload)
       const staticSel = buildStaticPayload()
+      const sshSel = buildSshPayload()
       await stopClient()
-      if (consume.length > 0 || staticSel.length > 0) {
-        await startClient(consume, staticSel)
+      if (consume.length > 0 || sshForward.length > 0 || staticSel.length > 0 || sshSel.length > 0) {
+        await startClient(consume, staticSel, sshSel, sshForward)
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
@@ -298,9 +465,76 @@ export function ServicesView({ session }: Props) {
     }
   }
 
-  // Helper for the live-status row lookup keyed by service name.
-  const liveRowFor = (service: string) =>
-    live?.consume.find((c) => c.name === service)
+  // -- Published SSH servers ([[ssh]]) ---------------------------------
+
+  function pushSsh(rows: LocalSsh[]) {
+    if (!isTauri()) return
+    void setSshServices(
+      rows.map((s) => ({
+        name: s.name,
+        local_addr: s.local_addr,
+        shared_secret: s.shared_secret,
+        user: s.user,
+        keepalive_secs: s.keepalive_secs,
+        enabled: s.enabled,
+      })),
+    ).catch((e) => setErr(e instanceof Error ? e.message : String(e)))
+  }
+
+  function addSsh() {
+    setErr(null)
+    const name = newSshName.trim()
+    const addr = newSshAddr.trim()
+    if (!name || !addr) {
+      setErr('Name and SSH address are required')
+      return
+    }
+    if (sshs.some((s) => s.name === name)) {
+      setErr(`An SSH service named ${name} already exists`)
+      return
+    }
+    if (candidates.some((c) => c.service === name)) {
+      // The engine puts every table in one name namespace, so an
+      // [[ssh]] colliding with a consume row would be rejected there.
+      setErr(`Service name ${name} is already used by another service`)
+      return
+    }
+    const user = newSshUser.trim()
+    const next: LocalSsh[] = [
+      ...sshs,
+      {
+        name,
+        local_addr: addr,
+        user: user || null,
+        keepalive_secs: null,
+        enabled: newSshEnabled,
+        shared_secret: genSecret(),
+      },
+    ]
+    setSshs(next)
+    saveLocalSshs(next)
+    setNewSshName('')
+    setNewSshUser('')
+    setNewSshEnabled(true)
+    pushSsh(next)
+  }
+
+  function removeSsh(name: string) {
+    const next = sshs.filter((s) => s.name !== name)
+    setSshs(next)
+    saveLocalSshs(next)
+    pushSsh(next)
+  }
+
+  function toggleSsh(name: string) {
+    const next = sshs.map((s) => (s.name === name ? { ...s, enabled: !s.enabled } : s))
+    setSshs(next)
+    saveLocalSshs(next)
+    pushSsh(next)
+  }
+
+  /** Runtime state for a forwarded service, as reported by the engine. */
+  const runtimeFor = (service: string) => live?.runtime?.consumers?.[service]
 
   return (
     <div className="flex flex-col gap-6">
@@ -335,8 +569,15 @@ export function ServicesView({ session }: Props) {
               {candidates.map((row) => {
                 const key = serviceKey(row.id, row.service)
                 const on = enabledMap[key] ?? false
-                const stats = liveRowFor(row.service)?.stats
+                const runtime = runtimeFor(row.service)
                 const isDirect = row.id.startsWith('direct-')
+                // An SSH forward may bind an ephemeral port, so the
+                // address the engine reports is the only one that has
+                // a real port in it.
+                const hint =
+                  row.kind === 'ssh'
+                    ? sshConnectHint(runtime?.local_addr, row.user)
+                    : null
                 return (
                   <div key={key} className="table-row">
                     <Checkbox
@@ -353,28 +594,58 @@ export function ServicesView({ session }: Props) {
                         )}
                         {row.kind === 'static' ? (
                           <Badge variant="warn">HTTP file</Badge>
+                        ) : row.kind === 'ssh' ? (
+                          <Badge variant="ok">SSH</Badge>
                         ) : (
                           <Badge variant="ok">TCP</Badge>
                         )}
+                        {runtime?.state === 'live' && <Badge variant="ok">live</Badge>}
+                        {runtime?.state === 'failed' && <Badge variant="danger">failed</Badge>}
                       </div>
                       <div className="text-fg-3 text-xs font-mono truncate">
                         target: {row.targetNodeId}
                       </div>
+                      {hint && (
+                        <div className="text-fg-2 text-xs font-mono truncate">
+                          {hint}
+                        </div>
+                      )}
+                      {runtime?.last_error && (
+                        <div className="text-err text-xs truncate">
+                          {runtime.last_error}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {row.sharedSecret ? (
+                        <Button
+                          variant="ghost"
+                          onClick={() => void copySecret(row.sharedSecret)}
+                          title="Copy the shared secret for this service"
+                        >
+                          {copied === row.sharedSecret ? 'copied' : 'copy secret'}
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          onClick={() => regenerateSecret(row)}
+                          title="Generate the HMAC secret both sides must share"
+                        >
+                          set secret
+                        </Button>
+                      )}
                     </div>
                     <div className="text-right font-mono text-xs text-fg-2 min-w-[12ch]">
-                      {stats ? (
+                      {runtime ? (
                         <>
-                          ↓ {fmtBytes(stats.bytes_in)}
+                          {runtime.mode ?? '—'}
                           <br />
-                          ↑ {fmtBytes(stats.bytes_out)}
+                          {runtime.forwarded_streams ?? 0} streams
                         </>
                       ) : (
                         <span className="text-fg-3">—</span>
                       )}
                     </div>
-                    <Badge variant={stats?.active_conns ? 'ok' : 'neutral'}>
-                      {stats?.active_conns ?? 0} active
-                    </Badge>
                   </div>
                 )
               })}
@@ -454,6 +725,94 @@ export function ServicesView({ session }: Props) {
               onChange={setNewListing}
               label="Allow directory listings"
             />
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>Publish SSH servers</CardHeader>
+        <CardBody>
+          <div className="field-hint mb-3">
+            Share this machine&apos;s sshd with anyone who has access via
+            meshly.link. Peers reach it as an SSH service: they can forward it
+            to a local port, or connect with <code>ssh -p &lt;port&gt; …</code>.
+            The secret must match on both sides.
+          </div>
+          {sshs.length === 0 && (
+            <div className="text-fg-3 text-sm mb-3">
+              No SSH servers configured yet.
+            </div>
+          )}
+          {sshs.length > 0 && (
+            <div className="flex flex-col mb-4">
+              {sshs.map((s) => {
+                const liveRow = live?.ssh?.find((x) => x.name === s.name)
+                return (
+                  <div key={s.name} className="table-row">
+                    <Checkbox
+                      checked={s.enabled}
+                      onChange={() => toggleSsh(s.name)}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium">{s.name}</span>
+                        <Badge variant="ok">SSH</Badge>
+                        {s.user && (
+                          <Badge variant="neutral">user: {s.user}</Badge>
+                        )}
+                      </div>
+                      <div className="text-fg-3 text-xs font-mono truncate">
+                        {s.local_addr}
+                        {typeof s.keepalive_secs === 'number' &&
+                          s.keepalive_secs > 0 &&
+                          ` · keep-alive ${s.keepalive_secs}s`}
+                      </div>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      onClick={() => void copySecret(s.shared_secret)}
+                      title="Copy the shared secret to hand to the other side"
+                    >
+                      {copied === s.shared_secret ? 'copied' : 'copy secret'}
+                    </Button>
+                    <div className="text-fg-3 text-xs font-mono">
+                      {liveRow ? 'live' : '—'}
+                    </div>
+                    <Button variant="ghost" onClick={() => removeSsh(s.name)}>
+                      Remove
+                    </Button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+
+          <div className="grid gap-2 md:grid-cols-[1fr_1fr_1fr_auto] items-end">
+            <div className="field">
+              <label className="text-xs text-fg-3">Name</label>
+              <Input
+                placeholder="home"
+                value={newSshName}
+                onChange={(e) => setNewSshName(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label className="text-xs text-fg-3">Local sshd</label>
+              <Input
+                placeholder="127.0.0.1:22"
+                value={newSshAddr}
+                onChange={(e) => setNewSshAddr(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label className="text-xs text-fg-3">User (optional)</label>
+              <Input
+                placeholder="ubuntu"
+                value={newSshUser}
+                onChange={(e) => setNewSshUser(e.target.value)}
+              />
+            </div>
+            <Button onClick={addSsh}>Add</Button>
           </div>
         </CardBody>
       </Card>

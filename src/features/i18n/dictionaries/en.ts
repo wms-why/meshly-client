@@ -68,6 +68,19 @@ export const en = {
   errors: {
     openBrowserFailed: 'Could not open your browser. Try again or sign in from the {web} page directly.',
   },
+  coreUpdate: {
+    cardTitle: 'meshly-core',
+    bundledLabel: 'Bundled core',
+    unknown: 'unknown',
+    checking: 'Checking…',
+    checkAgain: 'Check again',
+    upToDate: 'Up to date with the latest release.',
+    available: 'meshly-core {tag} is out — this app bundles {current}.',
+    commandLabel: 'To update a separately installed command-line copy, run:',
+    readOnly:
+      'This app only reports core updates. The binary sits inside the signed app bundle, so a newer core arrives with an app release — nothing is downloaded or replaced here.',
+    failed: 'Could not check for updates: {reason}',
+  },
 } as const
 
 /**

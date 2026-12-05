@@ -69,4 +69,17 @@ export const zh: Dict = {
   errors: {
     openBrowserFailed: '无法打开浏览器。请重试，或直接在 {web} 页面登录。',
   },
+  coreUpdate: {
+    cardTitle: 'meshly-core',
+    bundledLabel: '内置内核',
+    unknown: '未知',
+    checking: '正在检查…',
+    checkAgain: '重新检查',
+    upToDate: '已是最新版本。',
+    available: 'meshly-core {tag} 已发布 —— 本应用内置的是 {current}。',
+    commandLabel: '如需更新另外单独安装的命令行版本，请运行：',
+    readOnly:
+      '本应用只报告内核更新。该二进制位于已签名的应用包内，更新会随应用发布一起提供 —— 这里不会下载或替换任何文件。',
+    failed: '无法检查更新：{reason}',
+  },
 }

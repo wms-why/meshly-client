@@ -132,6 +132,7 @@ pnpm test:e2e          # Playwright specs in e2e/*.spec.ts (boots its own vite w
 pnpm test:e2e:ui       # same, with Playwright's UI mode
 pnpm tauri dev         # Tauri shell + WebView (needs the sidecar in binaries/)
 pnpm tauri build       # .app/.msi/.deb in src-tauri/target/release/bundle
+cargo test --manifest-path src-tauri/Cargo.toml   # Rust unit tests
 ```
 
 No unit-test runner is wired (`pnpm test` does not exist) and `eslint`
@@ -152,6 +153,47 @@ swaps `@tauri-apps/plugin-shell` for a browser shim
 Tauri at the IPC layer. `pnpm tauri dev` is unaffected by the env-gated
 shim. There is no harness for the Rust ↔ TS boundary — drive
 `pnpm tauri dev` manually.
+
+## Core updates are reported, never applied
+
+`meshly-core-client update --check` prints one line — `current v0.1.0,
+latest v0.2.0` — and exits `0` (up to date), `2` (an update exists) or `1`
+(error). It never downloads and never writes. Preferences → *meshly-core*
+runs exactly that command through `core_update_check`
+(`src-tauri/src/core_update.rs`, wrapped as `coreUpdateCheck()` in
+`src/features/client/tauri.ts`) and reports the verdict. It has a hard
+20s timeout that kills the child, never retries, and spawns its own
+process — the supervised sidecar does not have to be running.
+
+The card is read-only **by contract**, not by caution:
+
+- The sidecar lives inside the signed bundle
+  (`bundle.externalBin` → `supervisor::resolve_sidecar_path`). Replacing a
+  file in there invalidates the macOS signature.
+- `binaries/` is refreshed by app releases; no runtime path writes it.
+- `meshly-core-client update` applies to a *separately installed* CLI,
+  not to this bundle. The card prints the command; nothing in the app
+  can run it.
+
+The exit code is the binary's own verdict, so it wins: exit `0`/`2` with
+stdout that does not parse is reported as an error quoting the raw output,
+never guessed from. A sidecar older than this build answers `update` with
+clap's "unrecognized subcommand" and exit `2` — which is also the
+update-available code — so silence must never read as "update available".
+
+### Known gap: a real desktop updater
+
+Nothing below exists, and the feature does not stub any of it:
+
+- a release pipeline (`.github/workflows`) building and signing `.app` /
+  `.msi` / `.AppImage`;
+- a Tauri updater signing keypair;
+- a `latest.json` endpoint on `meshly.link` for that pipeline to publish;
+- `tauri-plugin-updater` wired into `src-tauri`.
+
+Until then, shipping a newer core means an app release that refreshes
+`binaries/`. Do not add `tauri-plugin-updater` on its own: with no
+pipeline and no keypair it cannot verify or deliver anything.
 
 ## Open proposal (do not start)
 

@@ -1,6 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Button, Card, CardBody, CardHeader } from '@/components/ui'
-import { isAutostartEnabled, setAutostart } from '@/features/client/tauri'
+import {
+  coreUpdateCheck,
+  isAutostartEnabled,
+  setAutostart,
+  type CoreUpdateCheck,
+} from '@/features/client/tauri'
 import { useTheme, type Theme } from '@/features/theme'
 import { useTranslation } from '@/features/i18n/provider'
 import { MESHLY_WEB_URL } from '@/lib/env'
@@ -57,6 +62,8 @@ export function SettingsView() {
         </CardBody>
       </Card>
 
+      <CoreUpdateCard />
+
       <Card>
         <CardHeader>About</CardHeader>
         <CardBody>
@@ -101,6 +108,87 @@ function ThemeCard() {
           ))}
         </div>
         <div className="field-hint mt-3">{t('theme.hint')}</div>
+      </CardBody>
+    </Card>
+  )
+}
+
+/**
+ * Whether the bundled `meshly-core-client` is behind the latest release.
+ *
+ * Strictly a report: the binary lives inside the signed app bundle, so this
+ * card can only *say* a newer core exists (`core_update_check` runs
+ * `<sidecar> update --check`, which never downloads or writes). A newer core
+ * arrives with an app release; `meshly-core-client update` is for a separately
+ * installed CLI, which is why the command is shown as text and not as a button
+ * that would run it here.
+ *
+ * `error` from the payload is data, not a rejected promise — offline, a sidecar
+ * too old to know `update`, and unreadable output all land in the same place.
+ * No session read: this is client-shell, and it works signed out.
+ */
+function CoreUpdateCard() {
+  const { t } = useTranslation()
+  const [check, setCheck] = useState<CoreUpdateCheck | null>(null)
+  const [busy, setBusy] = useState(true)
+  // Set only when the command itself failed (e.g. running outside Tauri);
+  // a payload-level `error` is rendered from `check` instead.
+  const [failure, setFailure] = useState<string | null>(null)
+
+  const refresh = useCallback(async () => {
+    setBusy(true)
+    setFailure(null)
+    try {
+      setCheck(await coreUpdateCheck())
+    } catch (e) {
+      setCheck(null)
+      setFailure(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+
+  const version = check && !check.error ? `v${check.current}` : null
+  const reason = failure ?? check?.error ?? null
+
+  return (
+    <Card>
+      <CardHeader>{t('coreUpdate.cardTitle')}</CardHeader>
+      <CardBody>
+        <div className="flex items-center gap-3">
+          <span className="text-fg-3 text-xs">{t('coreUpdate.bundledLabel')}</span>
+          <code className="font-mono text-sm">
+            {version ?? (busy ? t('coreUpdate.checking') : t('coreUpdate.unknown'))}
+          </code>
+          <div className="flex-1" />
+          <Button variant="outline" onClick={() => void refresh()} disabled={busy}>
+            {busy ? t('coreUpdate.checking') : t('coreUpdate.checkAgain')}
+          </Button>
+        </div>
+
+        {reason && (
+          <div className="field-hint err mt-3">{t('coreUpdate.failed', { reason })}</div>
+        )}
+
+        {!reason && check && !check.available && (
+          <div className="field-hint mt-3">{t('coreUpdate.upToDate')}</div>
+        )}
+
+        {!reason && check?.available && (
+          <div className="mt-3 flex flex-col gap-2">
+            <div className="text-sm">
+              {t('coreUpdate.available', { tag: `v${check.latest}`, current: `v${check.current}` })}
+            </div>
+            <code className="font-mono text-xs">meshly-core-client update</code>
+            <div className="field-hint">{t('coreUpdate.commandLabel')}</div>
+          </div>
+        )}
+
+        <div className="field-hint mt-3">{t('coreUpdate.readOnly')}</div>
       </CardBody>
     </Card>
   )

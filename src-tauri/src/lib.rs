@@ -12,6 +12,7 @@
 //! - `set_static_services` — update the list of published static folders
 //! - `set_ssh_services` — update the list of published SSH servers
 //! - `set_autostart` / `is_autostart_enabled` — proxy to plugin-autostart
+//! - `core_update_check` — run `<sidecar> update --check`, read-only
 //!
 //! All other UI behaviour (login, listing devices, listing consumable
 //! services, registering a device) is pure HTTP against `meshly.link`.
@@ -22,11 +23,13 @@ use tauri::{Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
 pub mod client_toml;
+pub mod core_update;
 pub mod identity;
 pub mod login_handoff;
 pub mod supervisor;
 
 use client_toml::{ConsumeInput, SshForwardInput, SshInput, StaticInput};
+use core_update::CoreUpdateCheck;
 use identity::{IdentityInfo, IdentityState};
 use supervisor::{ConsumeSelection, LiveStatus, SshSelection, StaticSelection, Supervisor};
 
@@ -127,6 +130,19 @@ async fn is_autostart_enabled(app: tauri::AppHandle) -> Result<bool, String> {
     app.autolaunch().is_enabled().map_err(|e| format!("{e:#}"))
 }
 
+/// `core_update_check` — report whether the bundled core is behind.
+///
+/// Read-only by construction: it runs `<sidecar> update --check`, which prints
+/// two version strings and never downloads or writes. The binary this app
+/// supervises sits inside the signed app bundle, so replacing it is an app
+/// release's job, not this command's (see `core_update.rs`). It spawns its own
+/// short-lived process, so the supervised sidecar need not be running.
+#[tauri::command]
+async fn core_update_check(app: tauri::AppHandle) -> Result<CoreUpdateCheck, String> {
+    let binary = supervisor::resolve_sidecar_path(&app).map_err(|e| format!("{e:#}"))?;
+    Ok(core_update::check(&binary).await)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Logging is fully owned by tauri-plugin-log (file + webview targets).
@@ -202,6 +218,7 @@ pub fn run() {
             set_autostart,
             is_autostart_enabled,
             login_handoff::start_login_handoff,
+            core_update_check,
         ])
         .run(tauri::generate_context!())
         .expect("error while running meshly-client");

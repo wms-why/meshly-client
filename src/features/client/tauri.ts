@@ -152,6 +152,32 @@ export const setAutostart = (enabled: boolean) =>
 export const isAutostartEnabled = () => guard<boolean>(() => tauriInvoke('is_autostart_enabled'))
 
 /**
+ * Whether the bundled `meshly-core-client` is behind the latest release.
+ *
+ * `current` / `latest` are version strings without a leading `v` (`0.1.0`);
+ * `latest` is empty when the check failed.
+ */
+export interface CoreUpdateCheck {
+  current: string
+  latest: string
+  available: boolean
+  error: string | null
+}
+
+/**
+ * Report whether the bundled `meshly-core-client` is behind.
+ *
+ * `error` is data rather than a rejected promise: offline, a sidecar too old to
+ * know `update`, and unreadable output are all normal outcomes the settings card
+ * has to render.
+ *
+ * Read-only: this runs `<sidecar> update --check`, which never downloads and
+ * never writes. The app cannot install a new core, because the binary sits
+ * inside the signed bundle — an app release refreshes it.
+ */
+export const coreUpdateCheck = () => guard<CoreUpdateCheck>(() => tauriInvoke('core_update_check'))
+
+/**
  * The `ssh` command a user should run against a forwarder, or null when
  * the engine hasn't reported a bound address yet.
  *

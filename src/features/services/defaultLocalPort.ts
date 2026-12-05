@@ -28,6 +28,9 @@ export function defaultLocalPort(service: string, kind: ServiceKind): string {
   const map: Record<string, string> = {
     ssh: '127.0.0.1:2222',
     web: '127.0.0.1:19090',
+    // Past the 1909x band the `static` map uses, so a host serving both a
+    // file share and a dsh tunnel does not collide on first start.
+    dsh: '127.0.0.1:19093',
     'lan-db': '127.0.0.1:3307',
     postgres: '127.0.0.1:5432',
   }

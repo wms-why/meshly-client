@@ -68,6 +68,22 @@ export const en = {
   errors: {
     openBrowserFailed: 'Could not open your browser. Try again or sign in from the {web} page directly.',
   },
+  pairing: {
+    title: 'Add by pairing code',
+    hint: 'Point your camera at the QR code the provider shows, pick an image, or paste the code. No account needed.',
+    pastePlaceholder: 'Paste a pairing code (meshly1…)',
+    add: 'Add',
+    decoding: 'Reading the pairing code…',
+    scanning: 'Scanning — hold the QR code in view.',
+    failed: 'Could not read that pairing code: {reason}',
+    imported: 'Added {service}. Enable it below to bring the tunnel up.',
+    refreshed: 'Re-paired {service}. The shared secret was updated; the existing address was kept.',
+  },
+  dsh: {
+    open: 'Open DSH',
+    opening: 'Opening…',
+    openFailed: 'Could not open DSH: {reason}',
+  },
   coreUpdate: {
     cardTitle: 'meshly-core',
     bundledLabel: 'Bundled core',

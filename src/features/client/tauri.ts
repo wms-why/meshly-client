@@ -7,6 +7,7 @@
 
 import { invoke as tauriInvoke } from '@tauri-apps/api/core'
 import { listen as tauriListen, type UnlistenFn } from '@tauri-apps/api/event'
+import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 
 export interface IdentityInfo {
   nodeId: string
@@ -205,4 +206,98 @@ export async function onCoreStarted(cb: (pid: number) => void): Promise<Unlisten
 
 export async function onCoreTerminated(cb: (code: number) => void): Promise<UnlistenFn> {
   return tauriListen<number>('core-terminated', (e) => cb(e.payload))
+}
+
+/** A pairing payload as reported by `meshly-core-client pair decode`. */
+export interface PairingInfo {
+  v: number
+  /** Control-plane server NodeID. */
+  srv: string
+  /** Group token shared by every client in the group. */
+  grp: string
+  /** Service name to consume. */
+  svc: string
+  /** Per-service shared secret. */
+  sec: string
+  /** Suggested loopback bind, when the payload carried one. */
+  bind?: string | null
+  /** Human-readable label, when the payload carried one. */
+  label?: string | null
+}
+
+/**
+ * Decode a scanned or pasted pairing payload.
+ *
+ * The codec lives in `meshly-core-client`, so this shells out to the same
+ * binary the sidecar uses rather than parsing here — one implementation of the
+ * payload version and its validation rules, not two. Pass `image` for a
+ * screenshot the user selected, or `payload` for text they pasted; never both.
+ */
+export async function decodePairing(input: {
+  payload?: string
+  image?: string
+}): Promise<PairingInfo> {
+  return tauriInvoke<PairingInfo>('decode_pairing', {
+    payload: input.payload ?? null,
+    image: input.image ?? null,
+  })
+}
+
+/**
+ * Read the launch token from a dsh host behind this machine's own
+ * `[[consume]]` listener.
+ *
+ * Separate from `decodePairing` on purpose: a payload is imported once, while
+ * the token is re-read whenever the tunnel comes back, because dsh mints a new
+ * one whenever its Connection reloads. `localBind` must be loopback — the
+ * command refuses anything else.
+ */
+export async function fetchDshLaunchToken(localBind: string, sharedSecret: string): Promise<string> {
+  return tauriInvoke<string>('fetch_dsh_launch_token', { localBind, sharedSecret })
+}
+
+/**
+ * Decode a QR from raw PNG/JPEG bytes.
+ *
+ * The camera path has no path to hand over — a canvas frame is bytes — so
+ * Rust writes them to a scratch file, runs the sidecar's own `pair decode
+ * --image`, and removes it. There is still exactly one QR decoder.
+ */
+export async function decodePairingImage(bytes: Uint8Array): Promise<PairingInfo> {
+  return tauriInvoke<PairingInfo>('decode_pairing_image', { bytes: Array.from(bytes) })
+}
+
+/** Label for the window a dsh session opens, so repeat clicks reuse it. */
+const DSH_WINDOW_LABEL = 'dsh-session'
+
+/**
+ * Open the dsh web UI for a service that is already tunnelled to `localBind`.
+ *
+ * The token is fetched first and folded into the URL, because dsh only accepts
+ * it on `GET /` and exchanges it for a signed cookie before redirecting to a
+ * clean URL. One window label per app keeps a second click focused rather than
+ * stacking windows.
+ *
+ * `localBind` must be loopback: dsh's `/api` fence rejects a non-loopback
+ * `Host`, and the Rust side refuses to dial one.
+ */
+export async function openDshSession(localBind: string, sharedSecret: string): Promise<void> {
+  const token = await fetchDshLaunchToken(localBind, sharedSecret)
+  const url = `${originOf(localBind)}/?token=${encodeURIComponent(token)}`
+  // One label, so a repeat click reuses the window instead of stacking more.
+  // This WebviewWindow has no navigation API, so "reuse" means close and
+  // reopen — which is also the honest thing to do, since the token is fresh.
+  const existing = await WebviewWindow.getByLabel(DSH_WINDOW_LABEL)
+  if (existing !== null) await existing.close()
+  new WebviewWindow(DSH_WINDOW_LABEL, {
+    url,
+    title: 'DeepSeek Harness',
+    width: 1280,
+    height: 860,
+  })
+}
+
+/** `127.0.0.1:19093` → `http://127.0.0.1:19093`. */
+function originOf(localBind: string): string {
+  return `http://${localBind}`
 }

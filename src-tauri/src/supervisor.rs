@@ -356,7 +356,7 @@ impl Supervisor {
 /// time. In dev (`cargo tauri dev`), it lives at `<src-tauri>/../binaries/`
 /// unchanged. We try the resource dir first (release path), then the dev
 /// fallback.
-fn resolve_sidecar_path(app: &AppHandle) -> Result<PathBuf> {
+pub fn resolve_sidecar_path(app: &AppHandle) -> Result<PathBuf> {
     // Release: bundled resource dir (macOS: Contents/Resources, Linux: lib,
     // Windows: alongside the .exe).
     if let Ok(resource_dir) = app.path().resource_dir() {

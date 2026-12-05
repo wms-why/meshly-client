@@ -24,12 +24,16 @@ use tauri_plugin_autostart::ManagerExt;
 
 pub mod client_toml;
 pub mod core_update;
+pub mod dsh_discovery;
 pub mod identity;
 pub mod login_handoff;
+pub mod pairing;
 pub mod supervisor;
 
 use client_toml::{ConsumeInput, SshForwardInput, SshInput, StaticInput};
 use core_update::CoreUpdateCheck;
+use dsh_discovery::DiscoveryError;
+use pairing::{PairError, PairingInfo};
 use identity::{IdentityInfo, IdentityState};
 use supervisor::{ConsumeSelection, LiveStatus, SshSelection, StaticSelection, Supervisor};
 
@@ -143,6 +147,60 @@ async fn core_update_check(app: tauri::AppHandle) -> Result<CoreUpdateCheck, Str
     Ok(core_update::check(&binary).await)
 }
 
+/// `decode_pairing` — turn a scanned or pasted pairing payload into its fields.
+///
+/// The payload is validated by `meshly-core-client pair decode`, not here: the
+/// codec lives in the engine so this crate never holds a second copy of it.
+#[tauri::command]
+async fn decode_pairing(
+    app: tauri::AppHandle,
+    payload: Option<String>,
+    image: Option<String>,
+) -> Result<PairingInfo, String> {
+    let binary = supervisor::resolve_sidecar_path(&app).map_err(|e| format!("{e:#}"))?;
+    let result = match (payload, image) {
+        (Some(text), None) => pairing::decode_text(&binary, &text).await,
+        (None, Some(path)) => pairing::decode_image(&binary, std::path::Path::new(&path)).await,
+        (Some(_), Some(_)) => {
+            return Err("supply either a payload or an image, not both".to_string());
+        }
+        (None, None) => return Err(PairError::NoInput.to_string()),
+    };
+    result.map_err(|e| e.to_string())
+}
+
+/// `fetch_dsh_launch_token` — read the launch token from a dsh host reached
+/// through this machine's own `[[consume]]` listener.
+///
+/// Separate from `decode_pairing` on purpose: a pairing payload is a one-time
+/// import, while the token is re-read whenever the tunnel comes back, because
+/// dsh mints a new one whenever its Connection reloads.
+/// `decode_pairing_image` — decode a QR from raw PNG/JPEG bytes.
+///
+/// The webview can only hand over a camera frame or a picked file as bytes;
+/// this writes them to a scratch path and reuses the binary's own `--image`
+/// path so there is still exactly one decoder.
+#[tauri::command]
+async fn decode_pairing_image(
+    app: tauri::AppHandle,
+    bytes: Vec<u8>,
+) -> Result<PairingInfo, String> {
+    let binary = supervisor::resolve_sidecar_path(&app).map_err(|e| format!("{e:#}"))?;
+    pairing::decode_image_bytes(&binary, &bytes)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn fetch_dsh_launch_token(
+    local_bind: String,
+    shared_secret: String,
+) -> Result<String, String> {
+    dsh_discovery::fetch_launch_token(&local_bind, &shared_secret)
+        .await
+        .map_err(|e: DiscoveryError| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Logging is fully owned by tauri-plugin-log (file + webview targets).
@@ -219,6 +277,9 @@ pub fn run() {
             is_autostart_enabled,
             login_handoff::start_login_handoff,
             core_update_check,
+            decode_pairing,
+            decode_pairing_image,
+            fetch_dsh_launch_token,
         ])
         .run(tauri::generate_context!())
         .expect("error while running meshly-client");

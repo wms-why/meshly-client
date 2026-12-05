@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!--
+    The pairing scanner reads a QR code the user points the camera at, from a
+    frame grabbed in the webview and decoded by meshly-core-client. macOS
+    terminates the app without this string the first time getUserMedia is
+    called, so the failure would look like "the camera is broken" rather than
+    a permission prompt.
+  -->
+  <key>NSCameraUsageDescription</key>
+  <string>meshly-client uses the camera to scan a pairing code shown by another machine.</string>
+</dict>
+</plist>

@@ -69,6 +69,22 @@ export const zh: Dict = {
   errors: {
     openBrowserFailed: '无法打开浏览器。请重试，或直接在 {web} 页面登录。',
   },
+  pairing: {
+    title: '通过配对码添加',
+    hint: '用摄像头对准提供方显示的二维码，或选择图片、粘贴配对码。无需登录账号。',
+    pastePlaceholder: '粘贴配对码（meshly1…）',
+    add: '添加',
+    decoding: '正在读取配对码…',
+    scanning: '正在扫描——请把二维码保持在画面中。',
+    failed: '无法读取该配对码：{reason}',
+    imported: '已添加 {service}。在下方启用它即可建立隧道。',
+    refreshed: '已重新配对 {service}。共享密钥已更新，原有地址保持不变。',
+  },
+  dsh: {
+    open: '打开 DSH',
+    opening: '正在打开…',
+    openFailed: '无法打开 DSH：{reason}',
+  },
   coreUpdate: {
     cardTitle: 'meshly-core',
     bundledLabel: '内置内核',

@@ -48,9 +48,12 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "externalBin": ["../binaries/meshly-core-client"],
+    "externalBin": [
+      "../binaries/meshly-core-client"
+    ],
     "category": "DeveloperTool",
     "shortDescription": "meshly client",
-    "longDescription": "Tauri desktop shell that drives the meshly-core-client P2P tunnel binary."
+    "longDescription": "Tauri desktop shell that drives the meshly-core-client P2P tunnel binary.",
+    "macOS": {}
   }
 }

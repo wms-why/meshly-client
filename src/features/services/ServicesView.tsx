@@ -3,9 +3,12 @@ import { listMyServices } from '@/features/devices/devices'
 import type { MyServiceRow } from '@/features/devices/api'
 import { Button, Card, CardBody, CardHeader, Checkbox, Badge, Input } from '@/components/ui'
 import { serviceKey, useEnabledStore } from './store'
+import { loadSecrets } from './secretStore'
 import { defaultLocalPort } from './defaultLocalPort'
 import { useDirectConnectionsStore } from './directConnectionsStore'
 import { DirectConnectCard } from './DirectConnectCard'
+import { PairingCard, type PairingImport } from './PairingCard'
+import { OpenDshButton } from './OpenDshButton'
 import {
   clientStatus,
   isTauri,
@@ -115,23 +118,9 @@ const STATIC_STORE = 'meshly.static-folders'
  * config. Regenerating a secret invalidates every existing tunnel for
  * that service, so the map is keyed and never overwritten implicitly.
  */
+// The secret map itself lives in ./secretStore now: a pairing import writes to
+// it too, so it cannot stay private to this view.
 const SECRET_STORE = 'meshly.service-secrets'
-
-function loadSecrets(): Record<string, string> {
-  try {
-    const text = localStorage.getItem(SECRET_STORE)
-    if (!text) return {}
-    const parsed = JSON.parse(text)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    return Object.fromEntries(
-      Object.entries(parsed as Record<string, unknown>).filter(
-        (entry): entry is [string, string] => typeof entry[1] === 'string',
-      ),
-    )
-  } catch {
-    return {}
-  }
-}
 
 function saveSecrets(secrets: Record<string, string>): void {
   localStorage.setItem(SECRET_STORE, JSON.stringify(secrets))
@@ -536,9 +525,28 @@ export function ServicesView({ session }: Props) {
   /** Runtime state for a forwarded service, as reported by the engine. */
   const runtimeFor = (service: string) => live?.runtime?.consumers?.[service]
 
+  /**
+   * A pairing import lands in the same direct-connection store as a
+   * hand-typed NodeID, so it only has to enable its row and push — no second
+   * code path into the sidecar, and nothing that reads the cloud session.
+   */
+  async function onPairingImported(imported: PairingImport) {
+    setErr(null)
+    setEnabled(imported.key, true)
+    // PairingCard already wrote the secret; re-read so the derived candidate
+    // list stops seeing an empty one on this render.
+    setSecrets(loadSecrets())
+    try {
+      await applyAndStart()
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <DirectConnectCard />
+      <PairingCard onImported={(imported) => void onPairingImported(imported)} />
 
       <Card>
         <CardHeader>Available services</CardHeader>
@@ -602,6 +610,11 @@ export function ServicesView({ session }: Props) {
                         {runtime?.state === 'live' && <Badge variant="ok">live</Badge>}
                         {runtime?.state === 'failed' && <Badge variant="danger">failed</Badge>}
                       </div>
+                      <OpenDshButton
+                        service={row.service}
+                        sharedSecret={row.sharedSecret}
+                        runtime={runtime}
+                      />
                       <div className="text-fg-3 text-xs font-mono truncate">
                         target: {row.targetNodeId}
                       </div>
